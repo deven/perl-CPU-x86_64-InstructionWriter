@@ -485,7 +485,7 @@ Append a string of literal bytes to the instruction stream.
 
 If the value is a hashref, each key of the hashref will be added, and each value of the hashref
 will be a label that is anchored to the start of those bytes.  If your hashref keys are unicode
-strings, use L<data_str> instead.  This also looks for opportunities to overlap strings if one
+strings, use L</data_str> instead.  This also looks for opportunities to overlap strings if one
 is a subset of another.
 
 =cut
@@ -722,7 +722,7 @@ Call to subroutine at absolute address stored in 64-bit register.
 
 =item C<call_abs_mem( \@mem )>
 
-Call to subroutine at absolute address stored at L</memory location>
+Call to subroutine at absolute address stored at L<memory location|/MEMORY LOCATIONS>
 
 =back
 
@@ -868,7 +868,7 @@ sub jmp_abs_reg { $_[0]->_append_op64_regnum_reg(0, 0xFF, 4, $_[1]) }
 
 =item C<jmp_abs_mem(\@mem)>
 
-Jump to the absolute address read from a L</memory location>
+Jump to the absolute address read from a L<memory location|/MEMORY LOCATIONS>
 
 =cut
 
@@ -1046,13 +1046,13 @@ sub mov8_reg_reg  { shift->_append_op8_reg_reg (0x88, $_[1], $_[0]) }
 
 =item C<mov##_mem_reg($mem, $reg)>
 
-Store ##-bit value in register to a L</memory location>.  If the memory location
+Store ##-bit value in register to a L<memory location|/MEMORY LOCATIONS>.  If the memory location
 consists of a single displacement greater than 32 bits, the register must be the
 appropriate size accumulator (RAX, EAX, AX, or AL)
 
 =item C<mov##_reg_mem($reg, $mem)>
 
-Load ##-bit value at L</memory location> into register.  The Displacement portion
+Load ##-bit value at L<memory location|/MEMORY LOCATIONS> into register.  The Displacement portion
 of the memory location must normally be 32-bit, but as a special case you can load
 a full 64-bit displacement (with no register offset) into the Accumulator register
 of that size (RAX, EAX, AX, or AL).
@@ -1199,7 +1199,7 @@ Dispatch to a variant of LEA based on argument types.
 
 =back
 
-Load the address described by a L</memory location> into a register, without reading
+Load the address described by a L<memory location|/MEMORY LOCATIONS> into a register, without reading
 memory.  The source must be a memory location; to copy an address that is already in a
 register, use C<< [ $reg ] >> as the memory location.
 
@@ -1543,7 +1543,7 @@ Shift left by a constant or the CL register.  The shift is at most 63 bits for
 
 The generic methods C<shl>, C<shr>, and C<sar> accept either a constant or the CL register
 as the count: C<< shl($reg, 5) >>, C<< shl($reg, 'cl') >>.  When the destination is a
-L</memory location> the width must be given, as in C<< shl(\@mem, 'cl', 32) >>, because it
+L<memory location|/MEMORY LOCATIONS> the width must be given, as in C<< shl(\@mem, 'cl', 32) >>, because it
 can't be taken from the count.  No other register can hold the count.
 
 =over
@@ -1904,7 +1904,7 @@ sub bswap32 {
 
 =head2 XCHG
 
-Exchange the contents of two registers, or of a register and a L</memory location>.
+Exchange the contents of two registers, or of a register and a L<memory location|/MEMORY LOCATIONS>.
 An exchange with memory is always atomic, as if it had the L</lock> prefix.
 
 =over
@@ -2211,7 +2211,7 @@ sub idiv8_mem  { $_[0]->_append_op_reg_mem(undef, 0, 0xF6, 7, $_[1]) }
 =head2 MUL, IMUL
 
 Unsigned (MUL) or signed (IMUL) multiply of the accumulator by a register or
-L</memory location>.  The result is twice as wide as the operands: an 8-bit multiply of AL
+L<memory location|/MEMORY LOCATIONS>.  The result is twice as wide as the operands: an 8-bit multiply of AL
 puts the result in AX, and the wider ones multiply AX, EAX, or RAX and put the result in
 DX:AX, EDX:EAX, or RDX:RAX.
 
@@ -2232,7 +2232,7 @@ Older names for C<mul##_reg>.
 IMUL also has forms that multiply into any 16, 32, or 64-bit register and keep only the low
 half of the result, which is the same for signed and unsigned numbers.  With two operands the
 destination is multiplied by the source.  With three, the destination receives the source
-multiplied by a constant.  The source may be a register or a L</memory location>, and the
+multiplied by a constant.  The source may be a register or a L<memory location|/MEMORY LOCATIONS>, and the
 constant must fit in a signed 32-bit number (16-bit for the 16-bit form).
 
 =over
@@ -2240,7 +2240,7 @@ constant must fit in a signed 32-bit number (16-bit for the 16-bit form).
 =item C<imul($dst_reg, $src)>, C<imul($dst_reg, $src, $const)>
 
 The generic C<imul> decides by its arguments: when the first argument is a
-L</memory location> it is the one-operand form, optionally followed by C<$bits>; otherwise
+L<memory location|/MEMORY LOCATIONS> it is the one-operand form, optionally followed by C<$bits>; otherwise
 all the arguments are operands.
 
 =item C<imul##_reg_reg($dst, $src)>
@@ -2427,7 +2427,7 @@ sub stc { $_[0]{_buf} .= "\xF9"; $_[0] }
 =head2 PUSH
 
 This only implements the 64-bit push instruction.  The generic C<push> assumes 64 bits for
-a register or an immediate.  A L</memory location> has no implied size (the processor can
+a register or an immediate.  A L<memory location|/MEMORY LOCATIONS> has no implied size (the processor can
 also push 16 bits), so C<$bits> must be given for one.
 
 =over
@@ -2587,15 +2587,15 @@ sub popfq  { $_[0]{_buf} .= "\x9D"; $_[0] }
 
 =head2 rep
 
-Repeat RCX times (used with L</ins>, L</lods>, L</movs>, L</outs>, L</stos>)
+Repeat RCX times (used with L<lods|/lodsNN>, L<movs|/movsNN>, and L<stos|/stosNN>)
 
 =head2 repe, repz
 
-Repeat RCX times or until zero-flag becomes zero.  (used with L</cmps>, L</scas>)
+Repeat RCX times or until zero-flag becomes zero.  (used with L<cmps|/cmpsNN>, L<scas|/scasNN>)
 
 =head2 repne, repnz
 
-Repeat RCX times or until zero-flag becomes one. (used with L</cmps>, L</scas>)
+Repeat RCX times or until zero-flag becomes one. (used with L<cmps|/cmpsNN>, L<scas|/scasNN>)
 
 =cut
 
@@ -2927,7 +2927,7 @@ sub movsd_mem_xreg  { $_[0]->_append_op128_xreg_mem("\xF2", 0, 0x0F11, $_[2], $_
 =head2 movaps, movups, movdqa, movdqu
 
 Copy all 128 bits of an xmm register to or from another xmm register or a
-L</memory location>.  C<movaps> and C<movdqa> require the memory address to be aligned to
+L<memory location|/MEMORY LOCATIONS>.  C<movaps> and C<movdqa> require the memory address to be aligned to
 16 bytes; C<movups> and C<movdqu> do not.  The "ps" forms are meant for floating point
 data and the "dq" forms for integer data.
 
@@ -2971,7 +2971,7 @@ sub movdqu_mem_xreg  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F7F, $_[2], 
 Scalar floating point arithmetic.  The "ss" instructions operate on the low 32 bits of an
 xmm register as a single-precision float, and the "sd" instructions on the low 64 bits as a
 double.  The first operand is the destination and the left-hand input; the second is an xmm
-register or a L</memory location>.
+register or a L<memory location|/MEMORY LOCATIONS>.
 
 =over
 
@@ -2985,7 +2985,7 @@ register or a L</memory location>.
 
 =head2 sqrtss, sqrtsd
 
-Store the square root of the second operand (an xmm register or L</memory location>) in the
+Store the square root of the second operand (an xmm register or L<memory location|/MEMORY LOCATIONS>) in the
 first.
 
 =over
@@ -3069,7 +3069,7 @@ sub ucomisd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\x66", 0, 0x0F2E, $_[1],
 =head2 cvtsi2ss, cvtsi2sd
 
 Convert a signed 32-bit or 64-bit integer to a float (ss) or double (sd) in an xmm register.
-With a register source, the width is that of the register.  With a L</memory location>, the
+With a register source, the width is that of the register.  With a L<memory location|/MEMORY LOCATIONS>, the
 width of the integer must be given, either in the method name or as the C<$bits> argument.
 
 =over
@@ -3101,7 +3101,7 @@ sub cvtsi2sd_xreg_mem   { croak "cvtsi2sd from memory needs the width of the int
 =head2 cvttss2si, cvttsd2si
 
 Convert a float (ss) or double (sd) to a signed integer in a 32-bit or 64-bit general
-register, truncating toward zero.  The source is an xmm register or a L</memory location>.
+register, truncating toward zero.  The source is an xmm register or a L<memory location|/MEMORY LOCATIONS>.
 
 =over
 
