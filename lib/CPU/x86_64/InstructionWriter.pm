@@ -233,14 +233,29 @@ sub new {
 =head2 start_address
 
 You might or might not need to set this.  Some instructions care about what address they live
-at for things like RIP-relative addressing.  The default value is an object of class "unknown".
-Things that depend on it will also be represented by "unknown" until the start_address has been
-given a value.  If you try to resolve them numerically before start_address is set, you get an
-exception.
+at, such as ones that use the absolute address of a label.  The default value is an object of
+class "unknown".  Things that depend on it will also be represented by "unknown" until the
+start_address has been given a value.  If you try to resolve them numerically before
+start_address is set, you get an exception.
+
+Labels refer to this placeholder object, so assigning a number stores it as the placeholder's
+value rather than replacing the object, and labels that already exist see the new address.
 
 =cut
 
-sub start_address { $_[0]{start_address}= $_[1] if @_ > 1; $_[0]{start_address} }
+sub start_address {
+	my $self= shift;
+	if (@_) {
+		my $val= shift;
+		my $cur= $self->{start_address};
+		if (ref $cur && ref($cur)->can('value') && !ref $val) {
+			$cur->value($val);
+		} else {
+			$self->{start_address}= $val;
+		}
+	}
+	$self->{start_address}
+}
 sub debug         { $_[0]{debug}=         $_[1] if @_ > 1; $_[0]{debug} }
 sub _buf          { croak "read-only" if @_ > 1; $_[0]{_buf} }
 sub _unresolved   { croak "read-only" if @_ > 1; $_[0]{_unresolved} }
@@ -2569,7 +2584,7 @@ sub _append_op8_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_op_mem_imm', [ 8, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'C', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 8, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'C', $value ], [ 5, 9 ], defined $disp? 16:12);
 }
 sub _append_op16_const_to_mem {
 	my ($self, $opcode, $opreg, $value, $mem)= @_;
@@ -2579,7 +2594,7 @@ sub _append_op16_const_to_mem {
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
 	$self->{_buf} .= "\x66";
-	$self->_append_possible_unknown('_encode_op_mem_imm', [ 16, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'v', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 16, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'v', $value ], [ 5, 9 ], defined $disp? 16:12);
 }
 sub _append_op32_const_to_mem {
 	my ($self, $opcode, $opreg, $value, $mem)= @_;
@@ -2588,7 +2603,7 @@ sub _append_op32_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_op_mem_imm', [ 32, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 32, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], [ 5, 9 ], defined $disp? 16:12);
 }
 sub _append_op64_const_to_mem {
 	my ($self, $opcode, $opreg, $value, $mem)= @_;
@@ -2597,7 +2612,7 @@ sub _append_op64_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_op_mem_imm', [ 64, 8, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 64, 8, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], [ 5, 9 ], defined $disp? 16:12);
 }
 
 # Same as _encode_op_reg_mem, for an instruction that stores an immediate of $bits bits.
@@ -2817,7 +2832,7 @@ sub _append_mathop64_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_mathop64_mem_immed', [ $opcode8, $opcode32, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], 3, defined $disp? 9:12);
+	$self->_append_possible_unknown('_encode_mathop64_mem_immed', [ $opcode8, $opcode32, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], [ 3, 5 ], defined $disp? 9:12);
 }
 sub _encode_mathop64_mem_immed {
 	my ($self, $opcode8, $opcode32, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale)= @_;
@@ -2836,7 +2851,7 @@ sub _append_mathop32_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_mathop32_mem_immed', [ $opcode8, $opcode32, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], 3, defined $disp? 12:8);
+	$self->_append_possible_unknown('_encode_mathop32_mem_immed', [ $opcode8, $opcode32, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], [ 3, 5 ], defined $disp? 12:8);
 }
 sub _encode_mathop32_mem_immed {
 	my ($self, $opcode8, $opcode32, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale)= @_;
@@ -2856,7 +2871,7 @@ sub _append_mathop16_const_to_mem {
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
 	$self->{_buf} .= "\x66";
-	$self->_append_possible_unknown('_encode_mathop16_mem_immed', [ $opcode8, $opcode16, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], 3, defined $disp? 10:6);
+	$self->_append_possible_unknown('_encode_mathop16_mem_immed', [ $opcode8, $opcode16, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], [ 3, 5 ], defined $disp? 10:6);
 }
 sub _encode_mathop16_mem_immed {
 	my ($self, $opcode8, $opcode16, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale)= @_;
@@ -2875,7 +2890,7 @@ sub _append_mathop8_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_mathop8_mem_immed', [ $opcode8, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], 2, defined $disp? 10:6);
+	$self->_append_possible_unknown('_encode_mathop8_mem_immed', [ $opcode8, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale ], [ 2, 4 ], defined $disp? 10:6);
 }
 sub _encode_mathop8_mem_immed {
 	my ($self, $opcode8, $opcode_reg, $value, $base_reg, $disp, $index_reg, $scale)= @_;
@@ -2884,23 +2899,42 @@ sub _encode_mathop8_mem_immed {
 	$self->_encode_op_reg_mem(0, $opcode8, $opcode_reg, $base_reg, $disp, $index_reg, $scale).pack('C',$value&0xFF);
 }
 
+# _append_possible_unknown($encoder, \@encoder_args, $unknown_pos, $estimated_length)
+#
+# Append an instruction whose arguments may include values that are not known yet.
+# $unknown_pos is the index (or an arrayref of indexes) within @encoder_args of each argument
+# that is allowed to be such a value: an object with a ->value method, or a reference to a
+# variable holding a label, a label name, or undef (which then receives a new label).
+#
+# If all of them are plain numbers the instruction is encoded immediately.  Otherwise it is
+# queued, and encoded once every value can be resolved.  The unknown objects are kept in
+# the 'unknown' parameter of the queued item, keyed by argument index.
 sub _append_possible_unknown {
 	my ($self, $encoder, $encoder_args, $unknown_pos, $estimated_length)= @_;
-	my $u= $encoder_args->[$unknown_pos];
-	if (ref $u && !looks_like_number($u)) {
+	my %unknown;
+	for my $pos (ref $unknown_pos? @$unknown_pos : $unknown_pos) {
+		my $u= $encoder_args->[$pos];
+		next unless ref $u && !looks_like_number($u);
 		$u= ref $$u? $$u : defined $$u? $self->get_label($$u) : ($$u= $self->get_label)
 			if ref $u eq 'SCALAR' || ref $u eq 'REF';
 		ref($u)->can('value')
 			or croak "Expected object with '->value' method";
+		$unknown{$pos}= $u;
+	}
+	if (%unknown) {
 		$self->_mark_unresolved(
 			$estimated_length,
 			encode => sub {
-				my $self= shift;
+				my ($self, $params)= @_;
 				my @args= @$encoder_args;
-				$args[$unknown_pos]= $u->value
-					// croak "Value '$u->{name}' is still unresolved";
+				for my $pos (keys %{ $params->{unknown} }) {
+					my $u= $params->{unknown}{$pos};
+					$args[$pos]= $u->value
+						// croak "Value '".($u->can('name')? $u->name : $u)."' is still unresolved";
+				}
 				$self->$encoder(@args);
 			},
+			unknown => \%unknown,
 		);
 	}
 	else {
