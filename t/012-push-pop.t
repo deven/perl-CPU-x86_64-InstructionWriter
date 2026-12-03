@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer asm_ok asm_cases_ok @r64 @immed32 iterate_mem_addr_combos );
+use TestASM qw( new_writer asm_ok asm_cases_ok unknown @r64 @immed32 iterate_mem_addr_combos );
 use Test::More;
 
 my (@asm, @out);
@@ -34,6 +34,25 @@ for ([ 'push64_imm(2**40)' => sub { new_writer->push64_imm(2**40) } ], [ 'push(2
 	my $bytes= eval { $code->()->bytes };
 	ok( !defined $bytes, "$desc croaks" )
 		or diag "assembled to: " . join(' ', map sprintf('%02X', ord), split //, $bytes);
+}
+
+# The same applies to an immediate that is bound later.  The 32-bit immediate of a push is
+# sign-extended, so 0xFFFFFFFF does not fit either.
+for my $value (2**40, 0xFFFFFFFF) {
+	my $imm= unknown;
+	my $w= new_writer->push($imm);
+	$imm->value($value);
+	ok( !eval { $w->bytes; 1 }, "push of a late-bound $value croaks" );
+}
+{
+	my (@asm, @out);
+	my ($small, $large)= (unknown, unknown);
+	my $w= new_writer->push($small)->push($large);
+	$small->value(-1);
+	$large->value(0x7FFFFFFF);
+	push @asm, "push strict dword -1\npush 0x7FFFFFFF";
+	push @out, $w->bytes;
+	asm_ok( \@out, \@asm, 'push of late-bound immediates' );
 }
 
 # The push and pop methods share their names with perl builtins that the module itself

@@ -2468,7 +2468,7 @@ sub push64_imm {
 	use integer;
 	my $val= ref $imm? 0x7FFFFFFF : _check_imm($imm, 32, 1);
 	$self->{_buf} .= (($val >> 7) == ($val >> 8))? pack('Cc', 0x6A, $val) : pack('CV', 0x68, $val);
-	$self->_mark_unresolved(-4, encode => '_repack', bits => 32, value => $imm)
+	$self->_mark_unresolved(-4, encode => '_repack', bits => 32, signed => 1, value => $imm)
 		if ref $imm;
 	$self;
 }
@@ -3867,7 +3867,7 @@ sub _repack {
 	defined $v or croak "Value '".($obj->can('name')? $obj->name : $obj)."' has not been assigned";
 	my $bits= $params->{bits};
 	return pack('Q<', $v) if $bits == 64;
-	_check_imm($v, $bits);
+	_check_imm($v, $bits, $params->{signed});
 	return $bits == 8? pack('C', $v & 0xFF)
 		: $bits == 16? pack('v', $v & 0xFFFF)
 		: pack('V', $v);
