@@ -367,12 +367,19 @@ sub bytes {
 
 =head2 append
 
+  $writer->append($other_writer);
+  $writer->append($other_writer, $scope);
+
 Append all instructions, labels, and unknowns of another InstructionWriter to the instructions
-of this writer.  These are copied, and do not retain references to the original writer.
-Any label in the other writer which begins with '.' (meaning the other writer's L<scope> was
-the empty string) will be renamed into the current C<scope>.  Other label names are copied
-as-is.  Labels which are anchored to the L<start_address> of the previous writer get an offset
-applied to anchor them in terms of this writer's C<start_address>.
+of this writer.  These are copied, and do not retain references to the original writer:
+everything that referred to a label of the other writer refers to the corresponding label of
+this writer afterward.
+
+A label of the other writer whose name begins with '.' (a local label) is renamed by putting
+C<$scope> in front of its name, so that it can't collide with a local label of this writer.
+C<$scope> defaults to the empty string.  Other labels are matched by name: a label that is
+only referenced by the other writer and is anchored in this writer, before or after the
+C<append>, is the same label.  A label may be anchored in only one of the two writers.
 
 =cut
 
@@ -388,18 +395,40 @@ sub append {
 		my $local_name= ord $name == ord '.'? $scope . $name : $name;
 		my $self_label= $self->get_label($local_name);
 		$label_map{$peer_label}= $self_label;
-		# make sure the label doesn't disagree with the existing one
+		# A label which the peer only refers to keeps whatever position it has, or
+		# will be given, in this writer.
+		next unless defined $peer_label->{offset};
 		croak "Conflicting label '$local_name' is anchored in both writers"
-			if defined $self_label->{offset} && defined $peer_label->{offset}
-			&& $self_label->{relative_to} != $peer_label->{relative_to};
+			if defined $self_label->{offset};
 		$self_label->{offset}= $peer_label->{offset};
 		$self_label->{offset} += $ofs if $peer_label->{relative_to} == $peer->start_address;
+		$self_label->{len}= $peer_label->{len};
 	}
-	# Copy unresolved
-	push @{ $self->_unresolved }, map +(
-		ref eq 'HASH'? { %$_, offset => $_->{offset} + $ofs, target => $label_map{$_->{target}//''} }
-		: $label_map{$_} // croak "Don't know how to copy $_"
-		), @{ $peer->{_unresolved} };
+	# Copy unresolved items, pointing every reference to a label at this writer's copy
+	my $remap; $remap= sub {
+		my $obj= shift;
+		return $obj unless ref $obj;
+		return $label_map{$obj} if exists $label_map{$obj};
+		return ref($obj)->new(
+				label => $remap->($obj->label),
+				minus_label => $remap->($obj->minus_label),
+				constant => $obj->constant,
+			) if ref($obj)->isa('CPU::x86_64::InstructionWriter::Difference');
+		return $obj;
+	};
+	for my $item (@{ $peer->{_unresolved} }) {
+		if (ref $item eq 'HASH') {
+			my %copy= ( %$item, offset => $item->{offset} + $ofs );
+			$copy{target}= $remap->($copy{target}) if defined $copy{target};
+			$copy{value}=  $remap->($copy{value})  if defined $copy{value};
+			$copy{unknown}= { map +( $_ => $remap->($copy{unknown}{$_}) ), keys %{ $copy{unknown} } }
+				if $copy{unknown};
+			push @{ $self->_unresolved }, \%copy;
+		} else {
+			push @{ $self->_unresolved }, $label_map{$item} // croak "Don't know how to copy $item";
+		}
+	}
+	undef $remap;
 	$self;
 }
 

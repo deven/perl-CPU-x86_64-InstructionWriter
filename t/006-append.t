@@ -48,6 +48,23 @@ asm_cases_ok([
 			->label('dat')->data('X');
 		new_writer->nop->append($inner)->bytes;
 	}],
+	# The same writer can be appended more than once, each time with its local labels
+	# under a different scope.
+	[ "first_top: dec rcx\njnz first_top\nnop\nsecond_top: dec rcx\njnz second_top", sub {
+		my $inner= new_writer->label('.top')->dec('rcx')->jnz('.top');
+		new_writer->append($inner, '.first')->nop->append($inner, '.second')->bytes;
+	}],
+	# A label difference inside the appended writer follows the copied labels
+	[ "times 3 nop\nmov edx, text_end - text\nret\ntext: db 'Hello'\ntext_end:", sub {
+		my $inner= new_writer;
+		my ($start, $end)= map $inner->get_label, 1..2;
+		$inner->mov('edx', $end - $start)->ret->label($start)->data('Hello')->label($end);
+		new_writer->nop(3)->append($inner)->bytes;
+	}],
 ], 'labels shared between outer and appended writer' );
+
+# A label can be anchored in only one of the two writers
+ok( !eval { new_writer->label('here')->append(new_writer->nop->label('here')); 1 },
+	'a label anchored in both writers is rejected' );
 
 done_testing;
