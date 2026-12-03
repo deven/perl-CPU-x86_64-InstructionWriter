@@ -1927,52 +1927,163 @@ sub idiv32_mem { $_[0]->_append_op_reg_mem(undef, 0, 0xF7, 7, $_[1]) }
 sub idiv16_mem { $_[0]->_append_op_reg_mem("\x66",0, 0xF7, 7, $_[1]) }
 sub idiv8_mem  { $_[0]->_append_op_reg_mem(undef, 0, 0xF6, 7, $_[1]) }
 
-=head2 MUL
+=head2 MUL, IMUL
+
+Unsigned (MUL) or signed (IMUL) multiply of the accumulator by a register or
+L</memory location>.  The result is twice as wide as the operands: an 8-bit multiply of AL
+puts the result in AX, and the wider ones multiply AX, EAX, or RAX and put the result in
+DX:AX, EDX:EAX, or RDX:RAX.
 
 =over
 
-=item mul64_dxax_reg
+=item C<mul($operand, $bits)>, C<imul($operand, $bits)>
 
-=item mul32_dxax_reg
+=item C<mul##_reg($reg)>, C<imul##_reg($reg)>
 
-=item mul16_dxax_reg
+=item C<mul##_mem(\@mem)>, C<imul##_mem(\@mem)>
 
-=item mul8_ax_reg
+=item C<mul64_dxax_reg>, C<mul32_dxax_reg>, C<mul16_dxax_reg>, C<mul8_ax_reg>
+
+Older names for C<mul##_reg>.
+
+=back
+
+IMUL also has forms that multiply into any 16, 32, or 64-bit register and keep only the low
+half of the result, which is the same for signed and unsigned numbers.  With two operands the
+destination is multiplied by the source.  With three, the destination receives the source
+multiplied by a constant.  The source may be a register or a L</memory location>, and the
+constant must fit in a signed 32-bit number (16-bit for the 16-bit form).
+
+=over
+
+=item C<imul($dst_reg, $src)>, C<imul($dst_reg, $src, $const)>
+
+The generic C<imul> decides by its arguments: when the first argument is a
+L</memory location> it is the one-operand form, optionally followed by C<$bits>; otherwise
+all the arguments are operands.
+
+=item C<imul##_reg_reg($dst, $src)>
+
+=item C<imul##_reg_mem($dst, \@mem)>
+
+=item C<imul##_reg_reg_imm($dst, $src, $const)>
+
+=item C<imul##_reg_mem_imm($dst, \@mem, $const)>
 
 =back
 
 =cut
 
-#=item mul64_reg
-#
-#=item mul32_reg
-#
-#=item mul16_reg
-#
-#=item mul64_mem
-#
-#=item mul32_mem
-#
-#=item mul16_mem
-#
-#=item mul64_reg_imm
-#
-#=item mul32_reg_imm
-#
-#=item mul16_reg_imm
-#
-#=item mul64_mem_imm
-#
-#=item mul32_mem_imm
-#
-#=item mul16_mem_imm
+sub mul  { splice(@_,1,0,'mul' ); &_autodetect_signature_1; }
 
-sub mul64_dxax_reg { shift->_append_op64_regnum_reg(8, 0xF7, 4, @_) }
-sub mul32_dxax_reg { shift->_append_op32_regnum_reg(0xF7, 4, @_) }
-sub mul16_dxax_reg { shift->_append_op16_regnum_reg(0xF7, 4, @_) }
-sub mul8_ax_reg    { shift->_append_op8_regnum_reg (0xF6, 4, @_) }
+sub imul {
+	my $self= shift;
+	if (ref $_[0] eq 'ARRAY') {
+		@_ == 1 || (@_ == 2 && looks_like_number($_[1]))
+			or croak "IMUL can't store its result in a memory location";
+		return $self->_autodetect_signature('imul', $_[1], $_[0]);
+	}
+	return $self->_autodetect_signature('imul', undef, @_);
+}
 
-#sub mul64s_reg { shift->_append_op64_reg_reg(8, 
+sub mul64_reg { $_[0]->_append_op64_regnum_reg(8, 0xF7, 4, $_[1]) }
+sub mul32_reg { $_[0]->_append_op32_regnum_reg(0xF7, 4, $_[1]) }
+sub mul16_reg { $_[0]->_append_op16_regnum_reg(0xF7, 4, $_[1]) }
+sub mul8_reg  { $_[0]->_append_op8_regnum_reg (0xF6, 4, $_[1]) }
+
+sub mul64_mem { $_[0]->_append_op_reg_mem(undef, 8, 0xF7, 4, $_[1]) }
+sub mul32_mem { $_[0]->_append_op_reg_mem(undef, 0, 0xF7, 4, $_[1]) }
+sub mul16_mem { $_[0]->_append_op_reg_mem("\x66",0, 0xF7, 4, $_[1]) }
+sub mul8_mem  { $_[0]->_append_op_reg_mem(undef, 0, 0xF6, 4, $_[1]) }
+
+*mul64_dxax_reg= *mul64_reg;
+*mul32_dxax_reg= *mul32_reg;
+*mul16_dxax_reg= *mul16_reg;
+*mul8_ax_reg=    *mul8_reg;
+
+sub imul64_reg { $_[0]->_append_op64_regnum_reg(8, 0xF7, 5, $_[1]) }
+sub imul32_reg { $_[0]->_append_op32_regnum_reg(0xF7, 5, $_[1]) }
+sub imul16_reg { $_[0]->_append_op16_regnum_reg(0xF7, 5, $_[1]) }
+sub imul8_reg  { $_[0]->_append_op8_regnum_reg (0xF6, 5, $_[1]) }
+
+sub imul64_mem { $_[0]->_append_op_reg_mem(undef, 8, 0xF7, 5, $_[1]) }
+sub imul32_mem { $_[0]->_append_op_reg_mem(undef, 0, 0xF7, 5, $_[1]) }
+sub imul16_mem { $_[0]->_append_op_reg_mem("\x66",0, 0xF7, 5, $_[1]) }
+sub imul8_mem  { $_[0]->_append_op_reg_mem(undef, 0, 0xF6, 5, $_[1]) }
+
+sub imul64_reg_reg { $_[0]->_append_imul_reg_reg(64, \%regnum64, $_[1], $_[2]) }
+sub imul32_reg_reg { $_[0]->_append_imul_reg_reg(32, \%regnum32, $_[1], $_[2]) }
+sub imul16_reg_reg { $_[0]->_append_imul_reg_reg(16, \%regnum16, $_[1], $_[2]) }
+
+sub imul64_reg_mem { $_[0]->_append_op64_reg_mem(8, 0x0FAF, $_[1], $_[2]) }
+sub imul32_reg_mem { $_[0]->_append_op32_reg_mem(0, 0x0FAF, $_[1], $_[2]) }
+sub imul16_reg_mem { $_[0]->_append_op16_reg_mem(0, 0x0FAF, $_[1], $_[2]) }
+
+sub imul64_reg_reg_imm { $_[0]->_append_imul_reg_reg(64, \%regnum64, $_[1], $_[2], $_[3]) }
+sub imul32_reg_reg_imm { $_[0]->_append_imul_reg_reg(32, \%regnum32, $_[1], $_[2], $_[3]) }
+sub imul16_reg_reg_imm { $_[0]->_append_imul_reg_reg(16, \%regnum16, $_[1], $_[2], $_[3]) }
+
+sub imul64_reg_mem_imm { $_[0]->_append_imul_reg_mem_imm(64, \%regnum64, $_[1], $_[2], $_[3]) }
+sub imul32_reg_mem_imm { $_[0]->_append_imul_reg_mem_imm(32, \%regnum32, $_[1], $_[2], $_[3]) }
+sub imul16_reg_mem_imm { $_[0]->_append_imul_reg_mem_imm(16, \%regnum16, $_[1], $_[2], $_[3]) }
+
+# The two and three-operand forms of IMUL.  With an immediate, the opcode is 6B for a
+# sign-extended 8-bit immediate or 69 for a full-size one; without, it is 0F AF.
+sub _append_imul_reg_reg {
+	my ($self, $bits, $regnum, $dst, $src, $immed)= @_;
+	$dst= $regnum->{$dst} // croak("$dst is not a $bits-bit register");
+	$src= $regnum->{$src} // croak("$src is not a $bits-bit register");
+	return $self->_append_possible_unknown('_encode_imul_reg_reg', [ $bits, $dst, $src, $immed ], 3, 8)
+		if @_ > 5;
+	$self->{_buf} .= $self->_encode_imul_reg_reg($bits, $dst, $src);
+	$self;
+}
+
+sub _encode_imul_reg_reg {
+	my ($self, $bits, $dst, $src, $immed)= @_;
+	my $rex= ($bits == 64? 8 : 0) | (($dst & 8) >> 1) | (($src & 8) >> 3);
+	my $modrm= 0xC0 | (($dst & 7) << 3) | ($src & 7);
+	my $prefix= ($bits == 16? "\x66" : '') . ($rex? pack('C', 0x40 | $rex) : '');
+	return $prefix . pack('CCC', 0x0F, 0xAF, $modrm)
+		unless defined $immed;
+	my ($opcode, $immed_bytes)= _imul_immed($bits, $immed);
+	return $prefix . pack('CC', $opcode, $modrm) . $immed_bytes;
+}
+
+sub _append_imul_reg_mem_imm {
+	my ($self, $bits, $regnum, $dst, $mem, $immed)= @_;
+	$dst= $regnum->{$dst} // croak("$dst is not a $bits-bit register");
+	my ($base_reg, $disp, $index_reg, $scale)= @$mem;
+	$base_reg= ($regnum64{$base_reg} // croak "$base_reg is not a 64-bit register")
+		if defined $base_reg;
+	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
+		if defined $index_reg;
+	croak "RIP-relative address is not supported together with an immediate"
+		if defined $base_reg && $base_reg == 0x845;
+	$self->_append_possible_unknown('_encode_imul_reg_mem_imm',
+		[ $bits, $dst, $base_reg, $disp, $index_reg, $scale, $immed ], [ 3, 6 ], 12);
+}
+
+sub _encode_imul_reg_mem_imm {
+	my ($self, $bits, $dst, $base_reg, $disp, $index_reg, $scale, $immed)= @_;
+	my ($opcode, $immed_bytes)= _imul_immed($bits, $immed);
+	return ($bits == 16? "\x66" : '')
+		. $self->_encode_op_reg_mem($bits == 64? 8 : 0, $opcode, $dst, $base_reg, $disp, $index_reg, $scale)
+		. $immed_bytes;
+}
+
+# Returns the opcode and the encoded immediate for a three-operand IMUL
+sub _imul_immed {
+	my ($bits, $immed)= @_;
+	_check_imm($immed, $bits == 64? 32 : $bits, $bits == 64);
+	# An unsigned value with the top bit set is the same bits as a negative one, which may
+	# then fit the 8-bit form
+	$immed -= 4294967296 if $bits == 32 && $immed > 2147483647;
+	$immed -= 65536      if $bits == 16 && $immed > 32767;
+	return (0x6B, pack('c', $immed))
+		if $immed >= -0x80 && $immed <= 0x7F;
+	return (0x69, $bits == 16? pack('v', $immed & 0xFFFF) : pack('V', $immed));
+}
 
 =head2 sign extend
 

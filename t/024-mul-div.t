@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer asm_ok asm_cases_ok iterate_mem_addr_combos @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 );
+use TestASM qw( new_writer asm_ok asm_cases_ok iterate_mem_addr_combos unknown @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 );
 use Test::More;
 
 	my (@asm, @out);
@@ -160,8 +160,33 @@ subtest imul_multi_operand => sub {
 		[ "imul rax, rbx",            sub { new_writer->imul('rax', 'rbx')->bytes } ],
 		[ "imul rax, [rbx+8]",        sub { new_writer->imul('rax', ['rbx', 8])->bytes } ],
 		[ "imul rax, rbx, 5",         sub { new_writer->imul('rax', 'rbx', 5)->bytes } ],
-		[ "imul r12d, [rbx+8], 1000", sub { new_writer->imul('r12d', ['rbx', 8], 1000)->bytes } ];
+		[ "imul r12d, [rbx+8], 1000", sub { new_writer->imul('r12d', ['rbx', 8], 1000)->bytes } ],
+		# an unsigned immediate with the top bit set is the same bits as a negative one
+		[ "imul eax, ecx, 0xFFFFFF80\nimul eax, ecx, 0x80000000\nimul ax, cx, 0xFF80\nimul ax, cx, 0xFFFF", sub {
+			new_writer->imul32_reg_reg_imm('eax', 'ecx', 0xFFFFFF80)->imul32_reg_reg_imm('eax', 'ecx', 0x80000000)
+				->imul16_reg_reg_imm('ax', 'cx', 0xFF80)->imul16_reg_reg_imm('ax', 'cx', 0xFFFF)->bytes;
+		}],
+		# the immediate and the displacement may be bound later
+		[ "imul rax, rcx, 5\nimul rax, rcx, 1000\nimul rdx, [rbx+8], 1000", sub {
+			my ($small, $large, $disp)= (unknown, unknown, unknown);
+			my $w= new_writer->imul('rax', 'rcx', $small)->imul('rax', 'rcx', $large)->imul('rdx', ['rbx', $disp], $large);
+			$small->value(5); $large->value(1000); $disp->value(8);
+			$w->bytes;
+		}];
 	asm_cases_ok( \@cases, 'imulNN_reg_reg, imulNN_reg_mem, imulNN_reg_reg_imm, imulNN_reg_mem_imm, imul' );
+
+	# forms that don't exist, and immediates that don't fit
+	my @bad= (
+		[ 'imul64_reg_reg_imm with a 33-bit immediate', sub { new_writer->imul64_reg_reg_imm('rax', 'rcx', 2**32 + 5) } ],
+		[ 'imul64_reg_reg_imm with 0xFFFFFFFF',         sub { new_writer->imul64_reg_reg_imm('rax', 'rcx', 0xFFFFFFFF) } ],
+		[ 'imul16_reg_mem_imm with a 17-bit immediate', sub { new_writer->imul16_reg_mem_imm('ax', ['rbx'], 0x10005) } ],
+		[ "imul('al', 'bl'): no 8-bit two-operand form", sub { new_writer->imul('al', 'bl') } ],
+		[ "imul(['rbx'], 'rax'): no memory destination", sub { new_writer->imul(['rbx'], 'rax') } ],
+	);
+	for (@bad) {
+		my ($desc, $code)= @$_;
+		ok( !eval { $code->()->bytes; 1 }, "$desc is rejected" );
+	}
 	done_testing;
 };
 
