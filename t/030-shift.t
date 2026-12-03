@@ -364,4 +364,52 @@ subtest shift_by_cl => sub {
 	done_testing;
 };
 
+subtest rotate => sub {
+	my @widths= (
+		[ 64, 'qword', \@r64, [ 1, 2, 63 ] ], [ 32, 'dword', \@r32, [ 1, 2, 31 ] ],
+		[ 16, 'word',  \@r16, [ 1, 2, 15 ] ], [ 8,  'byte',  \@r8,  [ 1, 2, 7  ] ],
+	);
+	my (@asm, @out);
+	for my $op (qw( rol ror rcl rcr )) {
+		for (@widths) {
+			my ($bits, $size, $regs, $counts)= @$_;
+			my ($reg_imm, $mem_imm, $reg_cl, $mem_cl)= map "$op${bits}_$_", qw( reg_imm mem_imm reg_cl mem_cl );
+			for my $reg (@$regs) {
+				for my $count (@$counts) {
+					push @asm, "$op $reg, $count";
+					push @out, new_writer->$reg_imm($reg, $count)->bytes;
+				}
+				push @asm, "$op $reg, cl";
+				push @out, new_writer->$reg_cl($reg)->bytes;
+			}
+			for my $count (1, 5) {
+				iterate_mem_addr_combos(
+					\@asm, sub { "$op $size $_[0], $count" },
+					\@out, sub { new_writer->$mem_imm([@_], $count)->bytes }
+				);
+			}
+			iterate_mem_addr_combos(
+				\@asm, sub { "$op $size $_[0], cl" },
+				\@out, sub { new_writer->$mem_cl([@_])->bytes }
+			);
+		}
+	}
+	asm_ok( \@out, \@asm, 'rolNN, rorNN, rclNN, rcrNN: reg_imm, mem_imm, reg_cl, mem_cl' );
+
+	@asm= (); @out= ();
+	push @asm, "rol rax, 5\nror r12d, 1\nrcl word [rbx+8], 3\nrcr byte [rbx+8], 1";
+	push @out, new_writer->rol('rax', 5)->ror('r12d', 1)->rcl(['rbx', 8], 3, 16)->rcr(['rbx', 8], 1, 8)->bytes;
+	# the generic methods take their count from CL as well
+	for my $op (qw( rol ror rcl rcr )) {
+		push @asm, "$op rax, cl\n$op r12b, cl\n$op dword [rbx+8], cl";
+		push @out, new_writer->$op('rax', 'cl')->$op('r12b', 'CL')->$op(['rbx', 8], 'cl', 32)->bytes;
+	}
+	asm_ok( \@out, \@asm, 'rol, ror, rcl, rcr' );
+	for my $op (qw( rol ror rcl rcr )) {
+		ok( !eval { new_writer->$op('rax', 'dl')->bytes; 1 }, "$op('rax', 'dl') is rejected" );
+		ok( !eval { new_writer->$op(['rbx', 8], 'cl')->bytes; 1 }, "$op(mem, 'cl') without a bit width is rejected" );
+	}
+	done_testing;
+};
+
 done_testing;

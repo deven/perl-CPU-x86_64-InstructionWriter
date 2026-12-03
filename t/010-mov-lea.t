@@ -338,6 +338,70 @@ sub test_lea {
 	done_testing;
 }
 
+sub test_xchg {
+	my @widths= ([ 64 => \@r64 ], [ 32 => \@r32 ], [ 16 => \@r16 ], [ 8 => \@r8 ]);
+	my (@asm, @out);
+	for (@widths) {
+		my ($bits, $regs)= @$_;
+		my $method= "xchg${bits}_reg_reg";
+		for my $r1 (@$regs) {
+			for my $r2 (@$regs) {
+				push @asm, "xchg $r1, $r2";
+				push @out, new_writer->$method($r1, $r2)->bytes;
+			}
+		}
+	}
+	# the high-byte registers can pair with each other and with the legacy low bytes
+	for my $r1 (qw( al cl ), @r8h) {
+		for my $r2 (@r8h) {
+			push @asm, "xchg $r1, $r2\nxchg $r2, $r1";
+			push @out, new_writer->xchg8_reg_reg($r1, $r2)->xchg8_reg_reg($r2, $r1)->bytes;
+		}
+	}
+	asm_ok( \@out, \@asm, 'xchgNN_reg_reg' );
+
+	@asm= (); @out= ();
+	for (@widths) {
+		my ($bits, $regs)= @$_;
+		my ($reg_mem, $mem_reg)= ("xchg${bits}_reg_mem", "xchg${bits}_mem_reg");
+		for my $reg (@$regs[0, 1, -1]) {
+			iterate_mem_addr_combos(
+				\@asm, sub { "xchg $reg, $_[0]" },
+				\@out, sub { new_writer->$reg_mem($reg, [@_])->bytes }
+			);
+			iterate_mem_addr_combos(
+				\@asm, sub { "xchg $_[0], $reg" },
+				\@out, sub { new_writer->$mem_reg([@_], $reg)->bytes }
+			);
+		}
+	}
+	asm_ok( \@out, \@asm, 'xchgNN_reg_mem, xchgNN_mem_reg' );
+
+	@asm= (); @out= ();
+	push @asm, "xchg rax, r12\nxchg ecx, [rbx+8]\nxchg [rbx+8], cx\nxchg ah, cl";
+	push @out, new_writer->xchg('rax', 'r12')->xchg('ecx', ['rbx', 8])->xchg(['rbx', 8], 'cx')->xchg('ah', 'cl')->bytes;
+	asm_ok( \@out, \@asm, 'xchg' );
+	done_testing;
+}
+
+sub test_bswap {
+	my (@asm, @out);
+	for my $reg (@r64) {
+		push @asm, "bswap $reg\nbswap $reg";
+		push @out, new_writer->bswap64($reg)->bswap($reg)->bytes;
+	}
+	for my $reg (@r32) {
+		push @asm, "bswap $reg\nbswap $reg";
+		push @out, new_writer->bswap32($reg)->bswap($reg)->bytes;
+	}
+	asm_ok( \@out, \@asm, 'bswap64, bswap32, bswap' );
+	# there is no 16-bit or 8-bit form
+	for my $reg (qw( ax al )) {
+		ok( !eval { new_writer->bswap($reg)->bytes; 1 }, "bswap('$reg') is rejected" );
+	}
+	done_testing;
+}
+
 subtest mov_reg => \&test_mov_reg;
 subtest mov_const => \&test_mov_const;
 subtest mov_imm_out_of_range => \&test_mov_imm_out_of_range;
@@ -348,4 +412,6 @@ subtest mov_ax_addr => \&test_mov_ax_addr;
 subtest mov_lazy => \&test_mov_lazy;
 subtest mov => \&test_mov;
 subtest lea => \&test_lea;
+subtest xchg => \&test_xchg;
+subtest bswap => \&test_bswap;
 done_testing;

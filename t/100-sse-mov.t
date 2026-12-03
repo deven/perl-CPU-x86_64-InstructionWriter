@@ -104,4 +104,35 @@ subtest mov_xreg_mem => sub {
 	done_testing;
 };
 
+subtest mov_128 => sub {
+	my (@asm, @out);
+	for my $op (qw( movaps movups movdqa movdqu )) {
+		my ($xreg_xreg, $xreg_mem, $mem_xreg)= map "${op}_$_", qw( xreg_xreg xreg_mem mem_xreg );
+		for my $r1 (@r128) {
+			for my $r2 (@r128) {
+				push @asm, "$op $r1, $r2";
+				push @out, new_writer->$xreg_xreg($r1, $r2)->bytes;
+			}
+		}
+		for my $reg (@r128[1, -1]) {
+			iterate_mem_addr_combos(
+				\@asm, sub { "$op $reg, $_[0]" },
+				\@out, sub { new_writer->$xreg_mem($reg, [@_])->bytes }
+			);
+			iterate_mem_addr_combos(
+				\@asm, sub { "$op $_[0], $reg" },
+				\@out, sub { new_writer->$mem_xreg([@_], $reg)->bytes }
+			);
+		}
+	}
+	asm_ok( \@out, \@asm, 'movaps, movups, movdqa, movdqu: xreg_xreg, xreg_mem, mem_xreg' );
+
+	@asm= (); @out= ();
+	push @asm, "movaps xmm8, xmm1\nmovups xmm0, [rbx+8]\nmovdqa [rbx+8], xmm9\nmovdqu xmm15, xmm15";
+	push @out, new_writer->movaps('xmm8', 'xmm1')->movups('xmm0', ['rbx', 8])->movdqa(['rbx', 8], 'xmm9')
+		->movdqu('xmm15', 'xmm15')->bytes;
+	asm_ok( \@out, \@asm, 'movaps, movups, movdqa, movdqu' );
+	done_testing;
+};
+
 done_testing;

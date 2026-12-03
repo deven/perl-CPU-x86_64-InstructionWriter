@@ -41,4 +41,17 @@ sub test_rep_movs {
 	asm_ok( \@out, \@asm, 'movs' );
 }
 
+subtest stos_lods => sub {
+	my (@asm, @out);
+	for my $op (qw( stos lods )) {
+		for ([ 8 => 'b' ], [ 16 => 'w' ], [ 32 => 'd' ], [ 64 => 'q' ]) {
+			my ($bits, $suffix)= @$_;
+			my ($by_width, $by_name)= ("$op$bits", "$op$suffix");
+			push @asm, "$by_name\n$by_name\nrep $by_name";
+			push @out, new_writer->$by_width->$by_name->rep->$by_name->bytes;
+		}
+	}
+	asm_ok( \@out, \@asm, 'stos, lods' );
+};
+
 done_testing;

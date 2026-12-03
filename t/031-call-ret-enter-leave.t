@@ -122,4 +122,19 @@ subtest cpuid => sub {
 	done_testing;
 };
 
+subtest misc => sub {
+	my (@asm, @out);
+	for my $op (qw( int3 ud2 hlt rdtsc pushfq popfq )) {
+		push @asm, $op;
+		push @out, new_writer->$op->bytes;
+	}
+	push @asm, "lock add [rbx], rax\nlock inc dword [rbx+8]\nlock xchg [rbx], cl";
+	push @out, new_writer
+		->lock->add64_mem_reg(['rbx'], 'rax')
+		->lock->inc32_mem(['rbx', 8])
+		->lock->xchg8_mem_reg(['rbx'], 'cl')->bytes;
+	asm_ok( \@out, \@asm, 'int3, ud2, hlt, rdtsc, pushfq, popfq, lock' );
+	done_testing;
+};
+
 done_testing;
