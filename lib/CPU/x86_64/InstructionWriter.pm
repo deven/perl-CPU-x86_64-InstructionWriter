@@ -1345,6 +1345,56 @@ sub sub32_mem_imm { $_[0]->_append_mathop32_const_to_mem(0x83, 0x81, 5, $_[2], $
 sub sub16_mem_imm { $_[0]->_append_mathop16_const_to_mem(0x83, 0x81, 5, $_[2], $_[1]) }
 sub sub8_mem_imm  { $_[0]->_append_mathop8_const_to_mem (0x80, 5, $_[2], $_[1]) }
 
+=head2 SBB
+
+Subtract with borrow: like SUB, but also subtracts the carry flag.  Useful for multi-word
+subtraction.
+
+=over
+
+=item C<sbb($dst, $src, $bits)>
+
+=item C<sbb##_reg_reg($dest, $src)>
+
+=item C<sbb##_reg_mem($reg, \@mem)>
+
+=item C<sbb##_mem_reg(\@mem, $reg)>
+
+=item C<sbb##_reg_imm($reg, $const)>
+
+=item C<sbb##_mem_imm(\@mem, $const)>
+
+=back
+
+=cut
+
+sub sbb { splice(@_,1,0,'sbb'); &_autodetect_signature_2 }
+
+sub sbb64_reg_reg { $_[0]->_append_op64_reg_reg(0x19, $_[2], $_[1]) }
+sub sbb32_reg_reg { $_[0]->_append_op32_reg_reg(0x19, $_[2], $_[1]) }
+sub sbb16_reg_reg { $_[0]->_append_op16_reg_reg(0x19, $_[2], $_[1]) }
+sub sbb8_reg_reg  { $_[0]->_append_op8_reg_reg (0x18, $_[2], $_[1]) }
+
+sub sbb64_reg_mem { $_[0]->_append_op64_reg_mem(8, 0x1B, $_[1], $_[2]); }
+sub sbb32_reg_mem { $_[0]->_append_op32_reg_mem(0, 0x1B, $_[1], $_[2]); }
+sub sbb16_reg_mem { $_[0]->_append_op16_reg_mem(0, 0x1B, $_[1], $_[2]); }
+sub sbb8_reg_mem  { $_[0]->_append_op8_reg_mem (0, 0x1A, $_[1], $_[2]); }
+
+sub sbb64_mem_reg { $_[0]->_append_op64_reg_mem(8, 0x19, $_[2], $_[1]); }
+sub sbb32_mem_reg { $_[0]->_append_op32_reg_mem(0, 0x19, $_[2], $_[1]); }
+sub sbb16_mem_reg { $_[0]->_append_op16_reg_mem(0, 0x19, $_[2], $_[1]); }
+sub sbb8_mem_reg  { $_[0]->_append_op8_reg_mem (0, 0x18, $_[2], $_[1]); }
+
+sub sbb64_reg_imm { shift->_append_mathop64_const(0x1D, 0x83, 0x81, 3, @_) }
+sub sbb32_reg_imm { shift->_append_mathop32_const(0x1D, 0x83, 0x81, 3, @_) }
+sub sbb16_reg_imm { shift->_append_mathop16_const(0x1D, 0x83, 0x81, 3, @_) }
+sub sbb8_reg_imm  { shift->_append_mathop8_const (0x1C, 0x80, 3, @_) }
+
+sub sbb64_mem_imm { $_[0]->_append_mathop64_const_to_mem(0x83, 0x81, 3, $_[2], $_[1]) }
+sub sbb32_mem_imm { $_[0]->_append_mathop32_const_to_mem(0x83, 0x81, 3, $_[2], $_[1]) }
+sub sbb16_mem_imm { $_[0]->_append_mathop16_const_to_mem(0x83, 0x81, 3, $_[2], $_[1]) }
+sub sbb8_mem_imm  { $_[0]->_append_mathop8_const_to_mem (0x80, 3, $_[2], $_[1]) }
+
 =head2 AND
 
 =over
@@ -1700,21 +1750,212 @@ sub sar32_mem_cl  { $_[0]->_append_op_reg_mem(undef, 0, 0xD3, 7, $_[1]) }
 sub sar16_mem_cl  { $_[0]->_append_op_reg_mem("\x66",0, 0xD3, 7, $_[1]) }
 sub sar8_mem_cl   { $_[0]->_append_op_reg_mem(undef, 0, 0xD2, 7, $_[1]) }
 
-=head2 BSWAP
+=head2 ROL, ROR, RCL, RCR
 
-Swap byte order on 32 or 64 bits.
+Rotate left or right by a constant or the CL register.  ROL and ROR rotate the bits of the
+operand itself.  RCL and RCR rotate through the carry flag, as if it were one extra bit of
+the operand.  These take the same arguments as L</SHL>, including the CL register as the
+count for the generic methods.
 
 =over
 
-=item bswap64
+=item C<rol($dst, $count, $bits)>, C<ror(...)>, C<rcl(...)>, C<rcr(...)>
 
-=item bswap32
+=item C<rol##_reg_imm( $reg, $const )>, C<ror##_reg_imm>, C<rcl##_reg_imm>, C<rcr##_reg_imm>
 
-=item bswap16
+=item C<rol##_mem_imm( \@mem, $const )>, C<ror##_mem_imm>, C<rcl##_mem_imm>, C<rcr##_mem_imm>
 
-(This is actually the XCHG instruction)
+=item C<rol##_reg_cl( $reg )>, C<ror##_reg_cl>, C<rcl##_reg_cl>, C<rcr##_reg_cl>
+
+=item C<rol##_mem_cl( \@mem )>, C<ror##_mem_cl>, C<rcl##_mem_cl>, C<rcr##_mem_cl>
 
 =back
+
+=cut
+
+_declare_shift_by_register(qw( rol ror rcl rcr ));
+
+sub rol { splice(@_,1,0,'rol'); &_autodetect_shift }
+
+sub rol64_reg_imm { $_[0]->_append_shiftop_reg_imm(64, 0xD1, 0xC1, 0, $_[1], $_[2]) }
+sub rol32_reg_imm { $_[0]->_append_shiftop_reg_imm(32, 0xD1, 0xC1, 0, $_[1], $_[2]) }
+sub rol16_reg_imm { $_[0]->_append_shiftop_reg_imm(16, 0xD1, 0xC1, 0, $_[1], $_[2]) }
+sub rol8_reg_imm  { $_[0]->_append_shiftop_reg_imm( 8, 0xD0, 0xC0, 0, $_[1], $_[2]) }
+
+sub rol64_mem_imm { $_[0]->_append_shiftop_mem_imm(64, 0xD1, 0xC1, 0, $_[1], $_[2]) }
+sub rol32_mem_imm { $_[0]->_append_shiftop_mem_imm(32, 0xD1, 0xC1, 0, $_[1], $_[2]) }
+sub rol16_mem_imm { $_[0]->_append_shiftop_mem_imm(16, 0xD1, 0xC1, 0, $_[1], $_[2]) }
+sub rol8_mem_imm  { $_[0]->_append_shiftop_mem_imm( 8, 0xD0, 0xC0, 0, $_[1], $_[2]) }
+
+sub rol64_reg_cl  { $_[0]->_append_op64_regnum_reg(8, 0xD3, 0, $_[1]) }
+sub rol32_reg_cl  { $_[0]->_append_op32_regnum_reg(0xD3, 0, $_[1]) }
+sub rol16_reg_cl  { $_[0]->_append_op16_regnum_reg(0xD3, 0, $_[1]) }
+sub rol8_reg_cl   { $_[0]->_append_op8_regnum_reg (0xD2, 0, $_[1]) }
+
+sub rol64_mem_cl  { $_[0]->_append_op_reg_mem(undef, 8, 0xD3, 0, $_[1]) }
+sub rol32_mem_cl  { $_[0]->_append_op_reg_mem(undef, 0, 0xD3, 0, $_[1]) }
+sub rol16_mem_cl  { $_[0]->_append_op_reg_mem("\x66",0, 0xD3, 0, $_[1]) }
+sub rol8_mem_cl   { $_[0]->_append_op_reg_mem(undef, 0, 0xD2, 0, $_[1]) }
+
+sub ror { splice(@_,1,0,'ror'); &_autodetect_shift }
+
+sub ror64_reg_imm { $_[0]->_append_shiftop_reg_imm(64, 0xD1, 0xC1, 1, $_[1], $_[2]) }
+sub ror32_reg_imm { $_[0]->_append_shiftop_reg_imm(32, 0xD1, 0xC1, 1, $_[1], $_[2]) }
+sub ror16_reg_imm { $_[0]->_append_shiftop_reg_imm(16, 0xD1, 0xC1, 1, $_[1], $_[2]) }
+sub ror8_reg_imm  { $_[0]->_append_shiftop_reg_imm( 8, 0xD0, 0xC0, 1, $_[1], $_[2]) }
+
+sub ror64_mem_imm { $_[0]->_append_shiftop_mem_imm(64, 0xD1, 0xC1, 1, $_[1], $_[2]) }
+sub ror32_mem_imm { $_[0]->_append_shiftop_mem_imm(32, 0xD1, 0xC1, 1, $_[1], $_[2]) }
+sub ror16_mem_imm { $_[0]->_append_shiftop_mem_imm(16, 0xD1, 0xC1, 1, $_[1], $_[2]) }
+sub ror8_mem_imm  { $_[0]->_append_shiftop_mem_imm( 8, 0xD0, 0xC0, 1, $_[1], $_[2]) }
+
+sub ror64_reg_cl  { $_[0]->_append_op64_regnum_reg(8, 0xD3, 1, $_[1]) }
+sub ror32_reg_cl  { $_[0]->_append_op32_regnum_reg(0xD3, 1, $_[1]) }
+sub ror16_reg_cl  { $_[0]->_append_op16_regnum_reg(0xD3, 1, $_[1]) }
+sub ror8_reg_cl   { $_[0]->_append_op8_regnum_reg (0xD2, 1, $_[1]) }
+
+sub ror64_mem_cl  { $_[0]->_append_op_reg_mem(undef, 8, 0xD3, 1, $_[1]) }
+sub ror32_mem_cl  { $_[0]->_append_op_reg_mem(undef, 0, 0xD3, 1, $_[1]) }
+sub ror16_mem_cl  { $_[0]->_append_op_reg_mem("\x66",0, 0xD3, 1, $_[1]) }
+sub ror8_mem_cl   { $_[0]->_append_op_reg_mem(undef, 0, 0xD2, 1, $_[1]) }
+
+sub rcl { splice(@_,1,0,'rcl'); &_autodetect_shift }
+
+sub rcl64_reg_imm { $_[0]->_append_shiftop_reg_imm(64, 0xD1, 0xC1, 2, $_[1], $_[2]) }
+sub rcl32_reg_imm { $_[0]->_append_shiftop_reg_imm(32, 0xD1, 0xC1, 2, $_[1], $_[2]) }
+sub rcl16_reg_imm { $_[0]->_append_shiftop_reg_imm(16, 0xD1, 0xC1, 2, $_[1], $_[2]) }
+sub rcl8_reg_imm  { $_[0]->_append_shiftop_reg_imm( 8, 0xD0, 0xC0, 2, $_[1], $_[2]) }
+
+sub rcl64_mem_imm { $_[0]->_append_shiftop_mem_imm(64, 0xD1, 0xC1, 2, $_[1], $_[2]) }
+sub rcl32_mem_imm { $_[0]->_append_shiftop_mem_imm(32, 0xD1, 0xC1, 2, $_[1], $_[2]) }
+sub rcl16_mem_imm { $_[0]->_append_shiftop_mem_imm(16, 0xD1, 0xC1, 2, $_[1], $_[2]) }
+sub rcl8_mem_imm  { $_[0]->_append_shiftop_mem_imm( 8, 0xD0, 0xC0, 2, $_[1], $_[2]) }
+
+sub rcl64_reg_cl  { $_[0]->_append_op64_regnum_reg(8, 0xD3, 2, $_[1]) }
+sub rcl32_reg_cl  { $_[0]->_append_op32_regnum_reg(0xD3, 2, $_[1]) }
+sub rcl16_reg_cl  { $_[0]->_append_op16_regnum_reg(0xD3, 2, $_[1]) }
+sub rcl8_reg_cl   { $_[0]->_append_op8_regnum_reg (0xD2, 2, $_[1]) }
+
+sub rcl64_mem_cl  { $_[0]->_append_op_reg_mem(undef, 8, 0xD3, 2, $_[1]) }
+sub rcl32_mem_cl  { $_[0]->_append_op_reg_mem(undef, 0, 0xD3, 2, $_[1]) }
+sub rcl16_mem_cl  { $_[0]->_append_op_reg_mem("\x66",0, 0xD3, 2, $_[1]) }
+sub rcl8_mem_cl   { $_[0]->_append_op_reg_mem(undef, 0, 0xD2, 2, $_[1]) }
+
+sub rcr { splice(@_,1,0,'rcr'); &_autodetect_shift }
+
+sub rcr64_reg_imm { $_[0]->_append_shiftop_reg_imm(64, 0xD1, 0xC1, 3, $_[1], $_[2]) }
+sub rcr32_reg_imm { $_[0]->_append_shiftop_reg_imm(32, 0xD1, 0xC1, 3, $_[1], $_[2]) }
+sub rcr16_reg_imm { $_[0]->_append_shiftop_reg_imm(16, 0xD1, 0xC1, 3, $_[1], $_[2]) }
+sub rcr8_reg_imm  { $_[0]->_append_shiftop_reg_imm( 8, 0xD0, 0xC0, 3, $_[1], $_[2]) }
+
+sub rcr64_mem_imm { $_[0]->_append_shiftop_mem_imm(64, 0xD1, 0xC1, 3, $_[1], $_[2]) }
+sub rcr32_mem_imm { $_[0]->_append_shiftop_mem_imm(32, 0xD1, 0xC1, 3, $_[1], $_[2]) }
+sub rcr16_mem_imm { $_[0]->_append_shiftop_mem_imm(16, 0xD1, 0xC1, 3, $_[1], $_[2]) }
+sub rcr8_mem_imm  { $_[0]->_append_shiftop_mem_imm( 8, 0xD0, 0xC0, 3, $_[1], $_[2]) }
+
+sub rcr64_reg_cl  { $_[0]->_append_op64_regnum_reg(8, 0xD3, 3, $_[1]) }
+sub rcr32_reg_cl  { $_[0]->_append_op32_regnum_reg(0xD3, 3, $_[1]) }
+sub rcr16_reg_cl  { $_[0]->_append_op16_regnum_reg(0xD3, 3, $_[1]) }
+sub rcr8_reg_cl   { $_[0]->_append_op8_regnum_reg (0xD2, 3, $_[1]) }
+
+sub rcr64_mem_cl  { $_[0]->_append_op_reg_mem(undef, 8, 0xD3, 3, $_[1]) }
+sub rcr32_mem_cl  { $_[0]->_append_op_reg_mem(undef, 0, 0xD3, 3, $_[1]) }
+sub rcr16_mem_cl  { $_[0]->_append_op_reg_mem("\x66",0, 0xD3, 3, $_[1]) }
+sub rcr8_mem_cl   { $_[0]->_append_op_reg_mem(undef, 0, 0xD2, 3, $_[1]) }
+
+=head2 BSWAP
+
+Reverse the byte order of a 32-bit or 64-bit register.  The instruction has no 16-bit form;
+to swap the two bytes of a 16-bit register, rotate it by 8 with L<rol16_reg_imm|/ROL, ROR, RCL, RCR>.
+
+=over
+
+=item C<bswap($reg)>
+
+=item C<bswap64($reg)>
+
+=item C<bswap32($reg)>
+
+=back
+
+=cut
+
+sub bswap {
+	my ($self, $reg)= @_;
+	defined $reg && defined $regnum64{$reg}? $self->bswap64($reg)
+		: defined $reg && defined $regnum32{$reg}? $self->bswap32($reg)
+		: croak "BSWAP requires a 32-bit or 64-bit register";
+}
+
+sub bswap64 {
+	my ($self, $reg)= @_;
+	$reg= $regnum64{$reg} // croak("$reg is not a 64-bit register");
+	$self->{_buf} .= pack('CCC', 0x48 | (($reg & 8) >> 3), 0x0F, 0xC8 | ($reg & 7));
+	$self;
+}
+
+sub bswap32 {
+	my ($self, $reg)= @_;
+	$reg= $regnum32{$reg} // croak("$reg is not a 32-bit register");
+	$self->{_buf} .= ($reg & 8)? pack('CCC', 0x41, 0x0F, 0xC8 | ($reg & 7))
+		: pack('CC', 0x0F, 0xC8 | ($reg & 7));
+	$self;
+}
+
+=head2 XCHG
+
+Exchange the contents of two registers, or of a register and a L</memory location>.
+An exchange with memory is always atomic, as if it had the L</lock> prefix.
+
+=over
+
+=item C<xchg($a, $b, $bits)>
+
+=item C<xchg##_reg_reg($reg1, $reg2)>
+
+=item C<xchg##_reg_mem($reg, \@mem)>
+
+=item C<xchg##_mem_reg(\@mem, $reg)>
+
+=back
+
+=cut
+
+sub xchg { splice(@_,1,0,'xchg'); &_autodetect_signature_2 }
+
+sub xchg64_reg_reg { $_[0]->_append_xchg_reg_reg(64, \%regnum64, $_[1], $_[2]) }
+sub xchg32_reg_reg { $_[0]->_append_xchg_reg_reg(32, \%regnum32, $_[1], $_[2]) }
+sub xchg16_reg_reg { $_[0]->_append_xchg_reg_reg(16, \%regnum16, $_[1], $_[2]) }
+sub xchg8_reg_reg  { $_[0]->_append_op8_reg_reg (0x86, $_[2], $_[1]) }
+
+sub xchg64_reg_mem { $_[0]->_append_op64_reg_mem(8, 0x87, $_[1], $_[2]); }
+sub xchg32_reg_mem { $_[0]->_append_op32_reg_mem(0, 0x87, $_[1], $_[2]); }
+sub xchg16_reg_mem { $_[0]->_append_op16_reg_mem(0, 0x87, $_[1], $_[2]); }
+sub xchg8_reg_mem  { $_[0]->_append_op8_reg_mem (0, 0x86, $_[1], $_[2]); }
+
+sub xchg64_mem_reg { $_[0]->_append_op64_reg_mem(8, 0x87, $_[2], $_[1]); }
+sub xchg32_mem_reg { $_[0]->_append_op32_reg_mem(0, 0x87, $_[2], $_[1]); }
+sub xchg16_mem_reg { $_[0]->_append_op16_reg_mem(0, 0x87, $_[2], $_[1]); }
+sub xchg8_mem_reg  { $_[0]->_append_op8_reg_mem (0, 0x86, $_[2], $_[1]); }
+
+sub _append_xchg_reg_reg {
+	my ($self, $bits, $regnum, $reg1, $reg2)= @_;
+	my $r1= $regnum->{$reg1} // croak("$reg1 is not a $bits-bit register");
+	my $r2= $regnum->{$reg2} // croak("$reg2 is not a $bits-bit register");
+	my ($acc1, $acc2)= (!($r1 & 0xF), !($r2 & 0xF));
+	# An exchange with the accumulator has a one-byte opcode.  The exception is
+	# "xchg eax, eax": that opcode is NOP, which would not clear the upper half of RAX.
+	if (($acc1 || $acc2) && !($bits == 32 && $acc1 && $acc2)) {
+		my $other= $acc1? $r2 : $r1;
+		my $rex= ($bits == 64? 8 : 0) | (($other & 8) >> 3);
+		$self->{_buf} .= "\x66" if $bits == 16;
+		$self->{_buf} .= $rex? pack('CC', 0x40 | $rex, 0x90 | ($other & 7)) : pack('C', 0x90 | ($other & 7));
+		return $self;
+	}
+	return $bits == 64? $self->_append_op64_reg_reg(0x87, $reg2, $reg1)
+		: $bits == 32? $self->_append_op32_reg_reg(0x87, $reg2, $reg1)
+		:              $self->_append_op16_reg_reg(0x87, $reg2, $reg1);
+}
 
 =head2 CMP
 
@@ -2307,6 +2548,35 @@ Syscall instruction, takes no arguments.  (params are stored in pre-defined regi
 
 sub syscall { $_[0]{_buf} .= "\x0F\x05"; $_[0] }
 
+=head2 int3
+
+Breakpoint: raise a debug trap.  This is the one-byte instruction that debuggers insert.
+
+=head2 ud2
+
+Raise an invalid-opcode exception.  Useful to mark code that must never be reached.
+
+=head2 hlt
+
+Halt the processor until the next interrupt.  This is a privileged instruction.
+
+=head2 rdtsc
+
+Read the time-stamp counter into EDX:EAX.
+
+=head2 pushfq, popfq
+
+Push RFLAGS onto the stack, or pop the top of the stack into RFLAGS.
+
+=cut
+
+sub int3   { $_[0]{_buf} .= "\xCC"; $_[0] }
+sub ud2    { $_[0]{_buf} .= "\x0F\x0B"; $_[0] }
+sub hlt    { $_[0]{_buf} .= "\xF4"; $_[0] }
+sub rdtsc  { $_[0]{_buf} .= "\x0F\x31"; $_[0] }
+sub pushfq { $_[0]{_buf} .= "\x9C"; $_[0] }
+sub popfq  { $_[0]{_buf} .= "\x9D"; $_[0] }
+
 =head1 STRING INSTRUCTIONS
 
   ->xor('RAX','RAX')      # Compare to 0
@@ -2440,10 +2710,82 @@ sub scas16 { $_[0]{_buf} .= "\x66\xAF"; $_[0] }
 sub scas8 { $_[0]{_buf} .= "\xAE"; $_[0] }
 *scasb= *scas8;
 
+=head2 stosNN
+
+Store AL, AX, EAX, or RAX at [RDI], then step RDI.  With L</rep> this fills memory.
+
+=over
+
+=item stos64, stosq
+
+=item stos32, stosd
+
+=item stos16, stosw
+
+=item stos8, stosb
+
+=back
+
+=cut
+
+sub stos64 { $_[0]{_buf} .= "\x48\xAB"; $_[0] }
+*stosq= *stos64;
+
+sub stos32 { $_[0]{_buf} .= "\xAB"; $_[0] }
+*stosd= *stos32;
+
+sub stos16 { $_[0]{_buf} .= "\x66\xAB"; $_[0] }
+*stosw= *stos16;
+
+sub stos8  { $_[0]{_buf} .= "\xAA"; $_[0] }
+*stosb= *stos8;
+
+=head2 lodsNN
+
+Load AL, AX, EAX, or RAX from [RSI], then step RSI.
+
+=over
+
+=item lods64, lodsq
+
+=item lods32, lodsd
+
+=item lods16, lodsw
+
+=item lods8, lodsb
+
+=back
+
+=cut
+
+sub lods64 { $_[0]{_buf} .= "\x48\xAD"; $_[0] }
+*lodsq= *lods64;
+
+sub lods32 { $_[0]{_buf} .= "\xAD"; $_[0] }
+*lodsd= *lods32;
+
+sub lods16 { $_[0]{_buf} .= "\x66\xAD"; $_[0] }
+*lodsw= *lods16;
+
+sub lods8  { $_[0]{_buf} .= "\xAC"; $_[0] }
+*lodsb= *lods8;
+
 =head1 SYNCHRONIZATION INSTRUCTIONS
 
 These special-purpose instructions relate to strict ordering of memory operations, cache flushing,
 or atomic operations useful for implementing semaphores.
+
+=head2 lock
+
+  ->lock->add64_mem_reg([ 'rbx' ], 'rax')
+
+Prefix that makes the following instruction atomic.  It is only valid before an instruction
+that both reads and writes a memory operand, such as ADD, SUB, AND, OR, XOR, INC, DEC, NOT,
+or NEG with a memory destination.
+
+=cut
+
+sub lock { $_[0]{_buf} .= "\xF0"; $_[0] }
 
 =head2 compare_exchangeNN, cmpxchg
 
@@ -2581,6 +2923,255 @@ sub movsd {
 sub movsd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF2", 0, 0x0F10, $_[1], $_[2]) }
 sub movsd_xreg_mem  { $_[0]->_append_op128_xreg_mem("\xF2", 0, 0x0F10, $_[1], $_[2]) }
 sub movsd_mem_xreg  { $_[0]->_append_op128_xreg_mem("\xF2", 0, 0x0F11, $_[2], $_[1]) }
+
+=head2 movaps, movups, movdqa, movdqu
+
+Copy all 128 bits of an xmm register to or from another xmm register or a
+L</memory location>.  C<movaps> and C<movdqa> require the memory address to be aligned to
+16 bytes; C<movups> and C<movdqu> do not.  The "ps" forms are meant for floating point
+data and the "dq" forms for integer data.
+
+=over
+
+=item C<movaps($dst, $src)>, C<movups(...)>, C<movdqa(...)>, C<movdqu(...)>
+
+=item movaps_xreg_xreg, movups_xreg_xreg, movdqa_xreg_xreg, movdqu_xreg_xreg
+
+=item movaps_xreg_mem, movups_xreg_mem, movdqa_xreg_mem, movdqu_xreg_mem
+
+=item movaps_mem_xreg, movups_mem_xreg, movdqa_mem_xreg, movdqu_mem_xreg
+
+=back
+
+=cut
+
+sub movaps { splice @_, 1, 0, 'movaps'; &_autodetect_signature_2 }
+sub movups { splice @_, 1, 0, 'movups'; &_autodetect_signature_2 }
+sub movdqa { splice @_, 1, 0, 'movdqa'; &_autodetect_signature_2 }
+sub movdqu { splice @_, 1, 0, 'movdqu'; &_autodetect_signature_2 }
+
+sub movaps_xreg_xreg { $_[0]->_append_op128_xreg_xreg('', 0, 0x0F28, $_[1], $_[2]) }
+sub movaps_xreg_mem  { $_[0]->_append_op128_xreg_mem ('', 0, 0x0F28, $_[1], $_[2]) }
+sub movaps_mem_xreg  { $_[0]->_append_op128_xreg_mem ('', 0, 0x0F29, $_[2], $_[1]) }
+
+sub movups_xreg_xreg { $_[0]->_append_op128_xreg_xreg('', 0, 0x0F10, $_[1], $_[2]) }
+sub movups_xreg_mem  { $_[0]->_append_op128_xreg_mem ('', 0, 0x0F10, $_[1], $_[2]) }
+sub movups_mem_xreg  { $_[0]->_append_op128_xreg_mem ('', 0, 0x0F11, $_[2], $_[1]) }
+
+sub movdqa_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\x66", 0, 0x0F6F, $_[1], $_[2]) }
+sub movdqa_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\x66", 0, 0x0F6F, $_[1], $_[2]) }
+sub movdqa_mem_xreg  { $_[0]->_append_op128_xreg_mem ("\x66", 0, 0x0F7F, $_[2], $_[1]) }
+
+sub movdqu_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF3", 0, 0x0F6F, $_[1], $_[2]) }
+sub movdqu_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F6F, $_[1], $_[2]) }
+sub movdqu_mem_xreg  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F7F, $_[2], $_[1]) }
+
+=head2 addss, addsd, subss, subsd, mulss, mulsd, divss, divsd
+
+Scalar floating point arithmetic.  The "ss" instructions operate on the low 32 bits of an
+xmm register as a single-precision float, and the "sd" instructions on the low 64 bits as a
+double.  The first operand is the destination and the left-hand input; the second is an xmm
+register or a L</memory location>.
+
+=over
+
+=item C<addss($xreg, $src)>, C<addsd>, C<subss>, C<subsd>, C<mulss>, C<mulsd>, C<divss>, C<divsd>
+
+=item addss_xreg_xreg, addsd_xreg_xreg, subss_xreg_xreg, subsd_xreg_xreg, mulss_xreg_xreg, mulsd_xreg_xreg, divss_xreg_xreg, divsd_xreg_xreg
+
+=item addss_xreg_mem, addsd_xreg_mem, subss_xreg_mem, subsd_xreg_mem, mulss_xreg_mem, mulsd_xreg_mem, divss_xreg_mem, divsd_xreg_mem
+
+=back
+
+=head2 sqrtss, sqrtsd
+
+Store the square root of the second operand (an xmm register or L</memory location>) in the
+first.
+
+=over
+
+=item C<sqrtss($xreg, $src)>, C<sqrtsd($xreg, $src)>
+
+=item sqrtss_xreg_xreg, sqrtsd_xreg_xreg
+
+=item sqrtss_xreg_mem, sqrtsd_xreg_mem
+
+=back
+
+=cut
+
+sub addss { splice @_, 1, 0, 'addss'; &_autodetect_signature_2 }
+sub addss_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF3", 0, 0x0F58, $_[1], $_[2]) }
+sub addss_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F58, $_[1], $_[2]) }
+
+sub addsd { splice @_, 1, 0, 'addsd'; &_autodetect_signature_2 }
+sub addsd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF2", 0, 0x0F58, $_[1], $_[2]) }
+sub addsd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF2", 0, 0x0F58, $_[1], $_[2]) }
+
+sub subss { splice @_, 1, 0, 'subss'; &_autodetect_signature_2 }
+sub subss_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF3", 0, 0x0F5C, $_[1], $_[2]) }
+sub subss_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F5C, $_[1], $_[2]) }
+
+sub subsd { splice @_, 1, 0, 'subsd'; &_autodetect_signature_2 }
+sub subsd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF2", 0, 0x0F5C, $_[1], $_[2]) }
+sub subsd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF2", 0, 0x0F5C, $_[1], $_[2]) }
+
+sub mulss { splice @_, 1, 0, 'mulss'; &_autodetect_signature_2 }
+sub mulss_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF3", 0, 0x0F59, $_[1], $_[2]) }
+sub mulss_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F59, $_[1], $_[2]) }
+
+sub mulsd { splice @_, 1, 0, 'mulsd'; &_autodetect_signature_2 }
+sub mulsd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF2", 0, 0x0F59, $_[1], $_[2]) }
+sub mulsd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF2", 0, 0x0F59, $_[1], $_[2]) }
+
+sub divss { splice @_, 1, 0, 'divss'; &_autodetect_signature_2 }
+sub divss_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF3", 0, 0x0F5E, $_[1], $_[2]) }
+sub divss_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F5E, $_[1], $_[2]) }
+
+sub divsd { splice @_, 1, 0, 'divsd'; &_autodetect_signature_2 }
+sub divsd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF2", 0, 0x0F5E, $_[1], $_[2]) }
+sub divsd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF2", 0, 0x0F5E, $_[1], $_[2]) }
+
+sub sqrtss { splice @_, 1, 0, 'sqrtss'; &_autodetect_signature_2 }
+sub sqrtss_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF3", 0, 0x0F51, $_[1], $_[2]) }
+sub sqrtss_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F51, $_[1], $_[2]) }
+
+sub sqrtsd { splice @_, 1, 0, 'sqrtsd'; &_autodetect_signature_2 }
+sub sqrtsd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF2", 0, 0x0F51, $_[1], $_[2]) }
+sub sqrtsd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF2", 0, 0x0F51, $_[1], $_[2]) }
+
+=head2 ucomiss, ucomisd
+
+Compare two floats (ss) or doubles (sd) and set the zero, parity, and carry flags, so that
+the result can be tested with the unsigned conditional jumps (C<ja>, C<jae>, C<jb>, C<jbe>,
+C<je>, C<jne>).  The parity flag is set when either value is NaN.
+
+=over
+
+=item C<ucomiss($xreg, $src)>, C<ucomisd($xreg, $src)>
+
+=item ucomiss_xreg_xreg, ucomisd_xreg_xreg
+
+=item ucomiss_xreg_mem, ucomisd_xreg_mem
+
+=back
+
+=cut
+
+sub ucomiss { splice @_, 1, 0, 'ucomiss'; &_autodetect_signature_2 }
+sub ucomiss_xreg_xreg { $_[0]->_append_op128_xreg_xreg('', 0, 0x0F2E, $_[1], $_[2]) }
+sub ucomiss_xreg_mem  { $_[0]->_append_op128_xreg_mem ('', 0, 0x0F2E, $_[1], $_[2]) }
+
+sub ucomisd { splice @_, 1, 0, 'ucomisd'; &_autodetect_signature_2 }
+sub ucomisd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\x66", 0, 0x0F2E, $_[1], $_[2]) }
+sub ucomisd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\x66", 0, 0x0F2E, $_[1], $_[2]) }
+
+=head2 cvtsi2ss, cvtsi2sd
+
+Convert a signed 32-bit or 64-bit integer to a float (ss) or double (sd) in an xmm register.
+With a register source, the width is that of the register.  With a L</memory location>, the
+width of the integer must be given, either in the method name or as the C<$bits> argument.
+
+=over
+
+=item C<cvtsi2ss($xreg, $src, $bits)>, C<cvtsi2sd($xreg, $src, $bits)>
+
+=item cvtsi2ss_xreg_reg, cvtsi2sd_xreg_reg
+
+=item cvtsi2ss32_xreg_mem, cvtsi2sd32_xreg_mem
+
+=item cvtsi2ss64_xreg_mem, cvtsi2sd64_xreg_mem
+
+=back
+
+=cut
+
+sub cvtsi2ss { splice @_, 1, 0, 'cvtsi2ss'; &_autodetect_signature_2 }
+sub cvtsi2ss_xreg_reg   { $_[0]->_append_op128_xreg_reg("\xF3", 0, 0x0F2A, $_[1], $_[2]) }
+sub cvtsi2ss32_xreg_mem { $_[0]->_append_op128_xreg_mem("\xF3", 0, 0x0F2A, $_[1], $_[2]) }
+sub cvtsi2ss64_xreg_mem { $_[0]->_append_op128_xreg_mem("\xF3", 8, 0x0F2A, $_[1], $_[2]) }
+sub cvtsi2ss_xreg_mem   { croak "cvtsi2ss from memory needs the width of the integer: use cvtsi2ss32_xreg_mem or cvtsi2ss64_xreg_mem, or pass 32 or 64 as \$bits" }
+
+sub cvtsi2sd { splice @_, 1, 0, 'cvtsi2sd'; &_autodetect_signature_2 }
+sub cvtsi2sd_xreg_reg   { $_[0]->_append_op128_xreg_reg("\xF2", 0, 0x0F2A, $_[1], $_[2]) }
+sub cvtsi2sd32_xreg_mem { $_[0]->_append_op128_xreg_mem("\xF2", 0, 0x0F2A, $_[1], $_[2]) }
+sub cvtsi2sd64_xreg_mem { $_[0]->_append_op128_xreg_mem("\xF2", 8, 0x0F2A, $_[1], $_[2]) }
+sub cvtsi2sd_xreg_mem   { croak "cvtsi2sd from memory needs the width of the integer: use cvtsi2sd32_xreg_mem or cvtsi2sd64_xreg_mem, or pass 32 or 64 as \$bits" }
+
+=head2 cvttss2si, cvttsd2si
+
+Convert a float (ss) or double (sd) to a signed integer in a 32-bit or 64-bit general
+register, truncating toward zero.  The source is an xmm register or a L</memory location>.
+
+=over
+
+=item C<cvttss2si($reg, $src)>, C<cvttsd2si($reg, $src)>
+
+=item cvttss2si_reg_xreg, cvttsd2si_reg_xreg
+
+=item cvttss2si_reg_mem, cvttsd2si_reg_mem
+
+=back
+
+=cut
+
+sub cvttss2si { splice @_, 1, 0, 'cvttss2si'; &_autodetect_signature_2 }
+sub cvttss2si_reg_xreg { $_[0]->_append_op128_reg_xreg("\xF3", 0, 0x0F2C, $_[1], $_[2]) }
+sub cvttss2si_reg_mem  { $_[0]->_append_op128_reg_mem ("\xF3", 0, 0x0F2C, $_[1], $_[2]) }
+
+sub cvttsd2si { splice @_, 1, 0, 'cvttsd2si'; &_autodetect_signature_2 }
+sub cvttsd2si_reg_xreg { $_[0]->_append_op128_reg_xreg("\xF2", 0, 0x0F2C, $_[1], $_[2]) }
+sub cvttsd2si_reg_mem  { $_[0]->_append_op128_reg_mem ("\xF2", 0, 0x0F2C, $_[1], $_[2]) }
+
+=head2 cvtss2sd, cvtsd2ss
+
+Convert a float to a double (C<cvtss2sd>) or a double to a float (C<cvtsd2ss>).
+
+=over
+
+=item C<cvtss2sd($xreg, $src)>, C<cvtsd2ss($xreg, $src)>
+
+=item cvtss2sd_xreg_xreg, cvtsd2ss_xreg_xreg
+
+=item cvtss2sd_xreg_mem, cvtsd2ss_xreg_mem
+
+=back
+
+=cut
+
+sub cvtss2sd { splice @_, 1, 0, 'cvtss2sd'; &_autodetect_signature_2 }
+sub cvtss2sd_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF3", 0, 0x0F5A, $_[1], $_[2]) }
+sub cvtss2sd_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF3", 0, 0x0F5A, $_[1], $_[2]) }
+
+sub cvtsd2ss { splice @_, 1, 0, 'cvtsd2ss'; &_autodetect_signature_2 }
+sub cvtsd2ss_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\xF2", 0, 0x0F5A, $_[1], $_[2]) }
+sub cvtsd2ss_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\xF2", 0, 0x0F5A, $_[1], $_[2]) }
+
+=head2 xorps, pxor
+
+Bitwise exclusive-or of all 128 bits.  The usual way to set an xmm register to zero is to
+xor it with itself.  C<xorps> is meant for floating point data and C<pxor> for integer data.
+A memory operand must be aligned to 16 bytes.
+
+=over
+
+=item C<xorps($xreg, $src)>, C<pxor($xreg, $src)>
+
+=item xorps_xreg_xreg, pxor_xreg_xreg
+
+=item xorps_xreg_mem, pxor_xreg_mem
+
+=back
+
+=cut
+
+sub xorps { splice @_, 1, 0, 'xorps'; &_autodetect_signature_2 }
+sub xorps_xreg_xreg { $_[0]->_append_op128_xreg_xreg('', 0, 0x0F57, $_[1], $_[2]) }
+sub xorps_xreg_mem  { $_[0]->_append_op128_xreg_mem ('', 0, 0x0F57, $_[1], $_[2]) }
+
+sub pxor { splice @_, 1, 0, 'pxor'; &_autodetect_signature_2 }
+sub pxor_xreg_xreg { $_[0]->_append_op128_xreg_xreg("\x66", 0, 0x0FEF, $_[1], $_[2]) }
+sub pxor_xreg_mem  { $_[0]->_append_op128_xreg_mem ("\x66", 0, 0x0FEF, $_[1], $_[2]) }
 
 =head1 ENCODING x86_64 INSTRUCTIONS
 
@@ -2732,6 +3323,41 @@ sub _append_op128_xreg_reg {
 	$_[0]{_buf} .= !$rex? pack('a*CCC', $prefix, $opcode >> 8, $opcode & 0xFF, $modrm)
 		: pack('a*CCCC', $prefix, 0x40|$rex, $opcode >> 8, $opcode & 0xFF, $modrm);
 	$_[0]
+}
+
+# Same as _append_op128_xreg_reg, but with the general register as the destination: it goes
+# in ModRM.reg and the xmm register in ModRM.r/m.
+sub _append_op128_reg_xreg {
+	my ($self, $prefix, $rex, $opcode, $reg, $xreg)= @_;
+	$xreg= $regnum128{$xreg} // croak("$xreg is not a 128-bit register");
+	if (defined(my $regid= $regnum64{$reg})) {
+		$rex |= 8;
+		$reg= $regid;
+	} elsif (defined($regid= $regnum32{$reg})) {
+		$reg= $regid;
+	} else {
+		croak("$reg is not a 32 or 64-bit register");
+	}
+	$rex |= ($reg & 8) >> 1 | ($xreg & 8) >> 3;
+	my $modrm= 0xC0 | ($reg & 7) << 3 | ($xreg & 7);
+	$_[0]{_buf} .= !$rex? pack('a*CCC', $prefix, $opcode >> 8, $opcode & 0xFF, $modrm)
+		: pack('a*CCCC', $prefix, 0x40|$rex, $opcode >> 8, $opcode & 0xFF, $modrm);
+	$_[0]
+}
+
+# SSE instruction whose destination is a 32-bit or 64-bit general register and whose source
+# is a memory operand.
+sub _append_op128_reg_mem {
+	my ($self, $prefix, $rex, $opcode, $reg, $mem)= @_;
+	if (defined(my $regid= $regnum64{$reg})) {
+		$rex |= 8;
+		$reg= $regid;
+	} elsif (defined($regid= $regnum32{$reg})) {
+		$reg= $regid;
+	} else {
+		croak("$reg is not a 32 or 64-bit register");
+	}
+	$self->_append_op_reg_mem($prefix, $rex, $opcode, $reg, $mem);
 }
 
 #=head2 _append_op##_reg_mem
