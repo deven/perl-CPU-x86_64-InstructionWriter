@@ -264,7 +264,7 @@ sub _unresolved   { croak "read-only" if @_ > 1; $_[0]{_unresolved} }
 =head2 labels
 
 This is a set of all labels currently relevant to this writer, indexed by name (so names must
-be unique).   You probably don't need to access this.  See L</get_label> and L</mark>.
+be unique).   You probably don't need to access this.  See L</get_label> and L</label>.
 
 =head2 scope
 
@@ -290,12 +290,12 @@ sub scope {
 Return a label object for the given name, or if no name is given, return an anonymous label.
 Names beginning with period "." will be prefixed by the current value of L</scope>.
 
-The label objects returned can be assigned a location within the instruction stream using L</mark>
+The label objects returned can be assigned a location within the instruction stream using L</label>
 and used as the target for C<JMP> and C<JMP>-like instructions.  Subtracting one label from
 another (C<< $end - $start >>, or C<< $end->minus($start) >>) gives the distance between them,
 and adding a number to a label gives an address relative to it; see
 L<CPU::x86_64::InstructionWriter::Difference>.  A label can also be used as a
-constant once all variable-length instructions have been L</resolve>d and once L</start_address>
+constant once all variable-length instructions have been resolved and once L</start_address>
 is defined.
 
 =cut
@@ -328,7 +328,7 @@ unknown, and shift automatically as the instructions are resolved.
 =cut
 
 sub label {
-	@_ == 2 or croak "Invalid arguments to 'mark'";
+	@_ == 2 or croak "Invalid arguments to 'label'";
 	
 	# If they gave an undefined label, we auto-populate it, which modifies
 	# the variable they passed to this function.
@@ -437,10 +437,15 @@ sub append {
 This class assembles instructions, but sometimes you want to mix in data, and label the data.
 These methods append data, optionally aligned.
 
-=head2 align, align16, align32, align64, align128
+=head2 align, align2, align4, align8
+
+  $writer->align($bytes);          # $bytes must be a power of 2
+  $writer->align($bytes, $fill);
+  $writer->align8;                 # same as ->align(8)
 
 Append zero or more bytes so that the next instruction is aligned in memory.
 By default, the fill-byte will be a NO-OP (0x90).  You can override it with your choice.
+The alignment is relative to the start of this writer's instructions.
 
 =cut
 
@@ -470,7 +475,7 @@ sub align8 { splice @_, 1, 0, ~7; &_align; }
 
   $writer->data("\x01");
   my %set= (
-    "\x01\x02\x03\x04" => $writer->new_label,
+    "\x01\x02\x03\x04" => $writer->get_label,
     "\x03\x04"         => undef,
     ...
   );
@@ -2306,8 +2311,8 @@ sub syscall { $_[0]{_buf} .= "\x0F\x05"; $_[0] }
 
   ->xor('RAX','RAX')      # Compare to 0
   ->mov('RCX', 42)        # Count
-  ->mov('RDI', \@memaddr) # String
-  ->std                   # Iterate to increasing address
+  ->lea('RDI', \@memaddr) # String
+  ->cld                   # Iterate toward higher addresses
   ->repne->scas8;         # Iterate until [RDI] == "\0" or 42 bytes
 
 =head2 rep
@@ -2336,11 +2341,13 @@ Set (1) or clear (0) the direction flag.
 
 =head2 std
 
-Set the direction flag (iterate to higher address)
+Set the direction flag: string instructions then step toward the start of memory, decrementing
+RSI and RDI.
 
 =head2 cld
 
-Clear the direction flag (iterate to lower address)
+Clear the direction flag: string instructions then step toward the end of memory, incrementing
+RSI and RDI.  This is the state that calling conventions expect on entry to a function.
 
 =cut
 
