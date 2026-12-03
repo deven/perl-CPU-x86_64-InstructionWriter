@@ -1486,6 +1486,11 @@ sub xor8_mem_imm  { $_[0]->_append_mathop8_const_to_mem (0x80, 6, $_[2], $_[1]) 
 Shift left by a constant or the CL register.  The shift is at most 63 bits for
 64-bit register, or 31 bits otherwise.
 
+The generic methods C<shl>, C<shr>, and C<sar> accept either a constant or the CL register
+as the count: C<< shl($reg, 5) >>, C<< shl($reg, 'cl') >>.  When the destination is a
+L</memory location> the width must be given, as in C<< shl(\@mem, 'cl', 32) >>, because it
+can't be taken from the count.  No other register can hold the count.
+
 =over
 
 =item C<shl($dst, $src, $bits)>
@@ -1551,7 +1556,37 @@ sub _append_shiftop_mem_imm {
 	$self;
 }
 
-sub shl { splice(@_,1,0,'shl'); &_autodetect_signature_2 }
+# Generic dispatch for the shift instructions.  The count may be the CL register, so it
+# must not be what determines the width of a memory operand.
+sub _autodetect_shift {
+	my ($self, $opname, $dst, $count, $bits)= @_;
+	croak "Can't determine bit-width of ".uc($opname)." instruction. "
+	     ."Use ->$opname(\\\@mem, \$count, \$bits) to clarify, when the destination is memory"
+		if ref $dst eq 'ARRAY' && !defined $bits;
+	$self->_autodetect_signature($opname, $bits, $dst, $count);
+}
+
+# When the count is a register, the generic methods look for NN_reg_reg or NN_mem_reg.
+# These are trampolines to the NN_reg_cl and NN_mem_cl methods, and accept only CL.
+sub _declare_shift_by_register {
+	for my $op (@_) {
+		for my $bits (64, 32, 16, 8) {
+			for my $dst (qw( reg mem )) {
+				my $by_cl= "${op}${bits}_${dst}_cl";
+				no strict 'refs';
+				*{"${op}${bits}_${dst}_reg"}= sub {
+					defined $_[2] && lc $_[2] eq 'cl'
+						or croak uc($op)." takes its count from a constant or the CL register, not "
+							.(defined $_[2]? $_[2] : 'undef');
+					$_[0]->$by_cl($_[1]);
+				};
+			}
+		}
+	}
+}
+_declare_shift_by_register(qw( shl shr sar ));
+
+sub shl { splice(@_,1,0,'shl'); &_autodetect_shift }
 
 sub shl64_reg_imm { $_[0]->_append_shiftop_reg_imm(64, 0xD1, 0xC1, 4, $_[1], $_[2]) }
 sub shl32_reg_imm { $_[0]->_append_shiftop_reg_imm(32, 0xD1, 0xC1, 4, $_[1], $_[2]) }
@@ -1594,7 +1629,7 @@ Shift right by a constant or the CL register.  The shift is at most 63 bits for
 
 =cut
 
-sub shr { splice(@_,1,0,'shr'); &_autodetect_signature_2 }
+sub shr { splice(@_,1,0,'shr'); &_autodetect_shift }
 
 sub shr64_reg_imm { $_[0]->_append_shiftop_reg_imm(64, 0xD1, 0xC1, 5, $_[1], $_[2]) }
 sub shr32_reg_imm { $_[0]->_append_shiftop_reg_imm(32, 0xD1, 0xC1, 5, $_[1], $_[2]) }
@@ -1638,7 +1673,7 @@ The shift is at most 63 bits for 64-bit register, or 31 bits otherwise.
 
 =cut
 
-sub sar { splice(@_,1,0,'sar'); &_autodetect_signature_2 }
+sub sar { splice(@_,1,0,'sar'); &_autodetect_shift }
 
 sub sar64_reg_imm { $_[0]->_append_shiftop_reg_imm(64, 0xD1, 0xC1, 7, $_[1], $_[2]) }
 sub sar32_reg_imm { $_[0]->_append_shiftop_reg_imm(32, 0xD1, 0xC1, 7, $_[1], $_[2]) }
