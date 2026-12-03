@@ -465,13 +465,14 @@ sub data {
 
 =head2 data_i8, data_i16, data_i32, data_i64
 
-Pack an integer into some number of bits and append it.
+Pack an integer into some number of bits and append it.  A value that does not fit
+(as either a signed or an unsigned number of that width) is an error.
 
 =cut
 
-sub data_i8  { $_[0]{_buf} .= chr($_[1]);        $_[0] }
-sub data_i16 { $_[0]{_buf} .= pack('v', $_[1]);  $_[0] }
-sub data_i32 { $_[0]{_buf} .= pack('V', $_[1]);  $_[0] }
+sub data_i8  { $_[0]{_buf} .= pack('C', _check_imm($_[1],  8) & 0xFF);   $_[0] }
+sub data_i16 { $_[0]{_buf} .= pack('v', _check_imm($_[1], 16) & 0xFFFF); $_[0] }
+sub data_i32 { $_[0]{_buf} .= pack('V', _check_imm($_[1], 32));          $_[0] }
 sub data_i64 { $_[0]{_buf} .= pack('Q<', $_[1]); $_[0] }
 
 =head2 data_f32, data_f64
@@ -520,7 +521,28 @@ sub data_str {
 The following methods append an instruction to the buffer, and return C<$self> so you can continue
 calling instructions in a chain.
 
+An immediate value that does not fit the instruction is an error.  A value fits an 8, 16, or
+32-bit operand if it is in either the signed or the unsigned range for that width.  Where
+the processor sign-extends a 32-bit immediate to 64 bits, only the signed range fits.
+
 =cut
+
+# _check_imm($value, $bits, $signed_only)
+#
+# Returns $value, or croaks if it does not fit in $bits bits.  This deliberately avoids
+# integer shifts so that it behaves the same on a perl with 32-bit integers.
+my %_imm_range= (
+	8  => [ -0x80,       0xFF,       0x7F       ],
+	16 => [ -0x8000,     0xFFFF,     0x7FFF     ],
+	32 => [ -2147483648, 4294967295, 2147483647 ],
+);
+sub _check_imm {
+	my ($value, $bits, $signed_only)= @_;
+	my $range= $_imm_range{$bits} or croak "BUG: no range for $bits bits";
+	croak "$value is wider than $bits-bit".($signed_only? " signed" : "")
+		if $value < $range->[0] || $value > $range->[$signed_only? 2 : 1];
+	$value;
+}
 
 sub _autodetect_signature_1 { $_[0]->_autodetect_signature($_[1], $_[3], $_[2]) }
 sub _autodetect_signature_2 { $_[0]->_autodetect_signature($_[1], $_[4], $_[2], $_[3]) }
@@ -1018,7 +1040,7 @@ sub mov32_reg_imm {
 	$reg= $regnum32{$reg} // croak("$reg is not a 32-bit register");
 	$self->{_buf} .= "\x41" if $reg & 8;
 	$self->{_buf} .= pack('C' , 0xB8 | ($reg & 7));
-	$self->_append_possible_unknown(sub { pack('V', $_[1]) }, [$immed], 0, 4);
+	$self->_append_possible_unknown(sub { pack('V', _check_imm($_[1], 32)) }, [$immed], 0, 4);
 }
 sub mov16_reg_imm {
 	my ($self, $reg, $immed)= @_;
@@ -1026,7 +1048,7 @@ sub mov16_reg_imm {
 	$self->{_buf} .= "\x66";
 	$self->{_buf} .= "\x41" if $reg & 8;
 	$self->{_buf} .= pack('C', 0xB8 | ($reg & 7));
-	$self->_append_possible_unknown(sub { pack('v', $_[1]) }, [$immed], 0, 2);
+	$self->_append_possible_unknown(sub { pack('v', _check_imm($_[1], 16) & 0xFFFF) }, [$immed], 0, 2);
 }
 sub mov8_reg_imm {
 	my ($self, $reg, $immed)= @_;
@@ -1036,13 +1058,13 @@ sub mov8_reg_imm {
 		$self->{_buf} .= pack('C', 0x40|(($reg&8)>>3));
 	}
 	$self->{_buf} .= pack('C', 0xB0 | ($reg & 7));
-	$self->_append_possible_unknown(sub { pack('C', $_[1]&0xFF) }, [$immed], 0, 1);
+	$self->_append_possible_unknown(sub { pack('C', _check_imm($_[1], 8) & 0xFF) }, [$immed], 0, 1);
 }
 
 =item C<mov##_mem_imm($mem, $constant)>
 
 Store a constant value into a ##-bit memory location.
-For mov64, constant is 32-bit sign-extended to 64-bits.
+For mov64, constant is 32-bit sign-extended to 64-bits, so it must be in the signed 32-bit range.
 Constant may be an expression.
 
 =back
@@ -1943,7 +1965,7 @@ sub push64_reg {
 sub push64_imm {
 	my ($self, $imm)= @_;
 	use integer;
-	my $val= ref $imm? 0x7FFFFFFF : $imm;
+	my $val= ref $imm? 0x7FFFFFFF : _check_imm($imm, 32, 1);
 	$self->{_buf} .= (($val >> 7) == ($val >> 8))? pack('Cc', 0x6A, $val) : pack('CV', 0x68, $val);
 	$self->_mark_unresolved(-4, encode => '_repack', bits => 32, value => $imm)
 		if ref $imm;
@@ -2533,7 +2555,7 @@ sub _append_op8_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_op_reg_mem', [ 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'C', $value ], ref $disp? 4 : 8, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 8, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'C', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
 }
 sub _append_op16_const_to_mem {
 	my ($self, $opcode, $opreg, $value, $mem)= @_;
@@ -2543,7 +2565,7 @@ sub _append_op16_const_to_mem {
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
 	$self->{_buf} .= "\x66";
-	$self->_append_possible_unknown('_encode_op_reg_mem', [ 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'v', $value ], ref $disp? 4 : 8, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 16, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'v', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
 }
 sub _append_op32_const_to_mem {
 	my ($self, $opcode, $opreg, $value, $mem)= @_;
@@ -2552,7 +2574,7 @@ sub _append_op32_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_op_reg_mem', [ 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], ref $disp? 4 : 8, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 32, 0, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
 }
 sub _append_op64_const_to_mem {
 	my ($self, $opcode, $opreg, $value, $mem)= @_;
@@ -2561,7 +2583,21 @@ sub _append_op64_const_to_mem {
 		if defined $base_reg;
 	$index_reg= ($regnum64{$index_reg} // croak "$index_reg is not a 64-bit register")
 		if defined $index_reg;
-	$self->_append_possible_unknown('_encode_op_reg_mem', [ 8, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], ref $disp? 4 : 8, defined $disp? 16:12);
+	$self->_append_possible_unknown('_encode_op_mem_imm', [ 64, 8, $opcode, $opreg, $base_reg, $disp, $index_reg, $scale, 'V', $value ], ref $disp? 5 : 9, defined $disp? 16:12);
+}
+
+# Same as _encode_op_reg_mem, for an instruction that stores an immediate of $bits bits.
+# The immediate is checked here, at encoding time, because it may not be known earlier.
+sub _encode_op_mem_imm {
+	my ($self, $bits, @args)= @_; # $rex, $opcode, $reg, $base_reg, $disp, $index_reg, $scale, $immed_pack, $immed
+	if ($bits == 64) {
+		_check_imm($args[8], 32, 1);
+	} else {
+		_check_imm($args[8], $bits);
+		$args[8] &= $bits == 8? 0xFF : 0xFFFF
+			if $bits < 32;
+	}
+	$self->_encode_op_reg_mem(@args);
 }
 
 # scale values for the SIB byte
