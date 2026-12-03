@@ -5,6 +5,8 @@ use FindBin;
 use lib "$FindBin::Bin/lib";
 use TestASM qw( new_writer asm_ok asm_cases_ok unknown @r64 @immed32 iterate_mem_addr_combos );
 use Test::More;
+use File::Temp;
+use IPC::Open3 'open3';
 
 my (@asm, @out);
 for my $reg (@r64) {
@@ -39,21 +41,23 @@ for ([ 'push64_imm(2**40)' => sub { new_writer->push64_imm(2**40) } ], [ 'push(2
 # The same applies to an immediate that is bound later.  The 32-bit immediate of a push is
 # sign-extended, so 0xFFFFFFFF does not fit either.
 for my $value (2**40, 0xFFFFFFFF) {
-	my $imm= unknown;
-	my $w= new_writer->push($imm);
-	$imm->value($value);
-	ok( !eval { $w->bytes; 1 }, "push of a late-bound $value croaks" );
+	my $bytes= eval {
+		my $imm= unknown;
+		my $w= new_writer->push($imm, 64);
+		$imm->value($value);
+		$w->bytes;
+	};
+	ok( !defined $bytes, "push of a late-bound $value croaks" );
 }
-{
-	my (@asm, @out);
-	my ($small, $large)= (unknown, unknown);
-	my $w= new_writer->push($small)->push($large);
-	$small->value(-1);
-	$large->value(0x7FFFFFFF);
-	push @asm, "push strict dword -1\npush 0x7FFFFFFF";
-	push @out, $w->bytes;
-	asm_ok( \@out, \@asm, 'push of late-bound immediates' );
-}
+asm_cases_ok([
+	[ "push strict dword -1\npush 0x7FFFFFFF", sub {
+		my ($small, $large)= (unknown, unknown);
+		my $w= new_writer->push($small, 64)->push($large, 64);
+		$small->value(-1);
+		$large->value(0x7FFFFFFF);
+		$w->bytes;
+	}],
+], 'push of late-bound immediates' );
 
 # The push and pop methods share their names with perl builtins that the module itself
 # uses.  They must exist however the module is loaded (INIT blocks don't run for a runtime
@@ -73,10 +77,14 @@ subtest load_at_compile_time_and_runtime => sub {
 			print "bytes=", (defined $bytes? unpack('H*', $bytes) : "died: $@"), "\n";
 __
 		$code =~ s/LOAD_THE_MODULE/$load/;
-		open my $child, '-|', $^X, (map "-I$_", grep !ref, @INC), '-e', $code
-			or die "Can't run $^X: $!";
+		# Run it from a file through open3, which works without a shell on every platform
+		my $script= File::Temp->new(SUFFIX => '.pl');
+		print $script $code;
+		close $script;
+		my $pid= open3(my $child_in, my $child, undef, $^X, (map "-I$_", grep !ref, @INC), "$script");
+		close $child_in;
 		my $output= do { local $/; <$child> };
-		close $child;
+		waitpid($pid, 0);
 		my ($hex)= $output =~ /^bytes=((?:[0-9a-f]{2})+)$/m;
 		my @other= grep !/^(?:push|pop|bytes)=/, split /\n/, $output;
 
