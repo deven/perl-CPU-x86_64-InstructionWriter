@@ -115,7 +115,38 @@ subtest data_labels => sub {
 			my ($start, $end)= map $w->get_label, 1..2;
 			$w->label($start)->nop(300)->label($end)->data_i64($end - $start)->bytes;
 		}],
+		# the named methods, 8 and 16-bit data, and constants added to a difference
+		[ "section .c7 align=1\nstart7: times 5 nop\nend7: dw end7 - start7\ndb end7 - start7\ndd end7 - start7 + 1, end7 - start7 - 1", sub {
+			my $w= new_writer;
+			my ($start, $end)= map $w->get_label, 1..2;
+			my $length= $end->minus($start);
+			$w->label($start)->nop(5)->label($end)
+				->data_i16($length)->data_i8($length)
+				->data_i32($length->plus(1))->data_i32($end - $start - 1)
+				->bytes;
+		}],
+		# a label plus or minus a constant is an absolute address
+		[ "section .c8 vstart=0x8000 align=1\nnop\nt8: nop\ndq t8 + 8, t8 - 1\ndd t8 + 0x100", sub {
+			my $w= new_writer(start_address => 0x8000);
+			$w->nop->label(my $t8)->nop;
+			$w->data_i64($t8 + 8)->data_i64($t8->minus(1))->data_i32($t8->plus(0x100))->bytes;
+		}],
+		# RIP-relative address of a label plus a constant
+		[ "section .c9 align=1\nlea rsi, [rel msg9 + 2]\nmov eax, [rel msg9 - 4]\nret\nmsg9: db 'abcdef'", sub {
+			my $w= new_writer;
+			my $msg= $w->get_label;
+			$w->lea('rsi', [ rip => $msg + 2 ])->mov('eax', [ rip => $msg - 4 ])->ret->label($msg)->data('abcdef')->bytes;
+		}],
 	], 'data_i64 and data_i32 with labels and label differences' );
+
+	# things that make no sense are errors
+	my $w= new_writer;
+	my ($a, $b, $c)= map $w->get_label, 1..3;
+	ok( !eval { my $x= 5 - $a; 1 },          'number minus label is rejected' );
+	ok( !eval { my $x= $a + $b; 1 },         'label plus label is rejected' );
+	ok( !eval { my $x= ($a - $b) - $c; 1 },  'subtracting a second label is rejected' );
+	ok( !eval { new_writer->data_i8($a - $b)->label($b)->nop(300)->label($a)->bytes; 1 },
+		'a difference that does not fit the data size is rejected' );
 };
 
 # The string-table idiom from the SYNOPSIS and the example scripts:

@@ -9,6 +9,7 @@ use Exporter 'import';
 use Encode;
 use CPU::x86_64::InstructionWriter::Unknown;
 use CPU::x86_64::InstructionWriter::Label;
+use CPU::x86_64::InstructionWriter::Difference;
 use CPU::x86_64::InstructionWriter::RipRelative;
 use if !eval{ pack('Q<',1) }, 'CPU::x86_64::InstructionWriter::_int32', qw/pack/;
 
@@ -290,7 +291,10 @@ Return a label object for the given name, or if no name is given, return an anon
 Names beginning with period "." will be prefixed by the current value of L</scope>.
 
 The label objects returned can be assigned a location within the instruction stream using L</mark>
-and used as the target for C<JMP> and C<JMP>-like instructions.  A label can also be used as a
+and used as the target for C<JMP> and C<JMP>-like instructions.  Subtracting one label from
+another (C<< $end - $start >>, or C<< $end->minus($start) >>) gives the distance between them,
+and adding a number to a label gives an address relative to it; see
+L<CPU::x86_64::InstructionWriter::Difference>.  A label can also be used as a
 constant once all variable-length instructions have been L</resolve>d and once L</start_address>
 is defined.
 
@@ -483,12 +487,35 @@ sub data {
 Pack an integer into some number of bits and append it.  A value that does not fit
 (as either a signed or an unsigned number of that width) is an error.
 
+The value may also be an object whose value is not known yet: a label, which is written as
+its absolute address; the difference of two labels, such as an entry of a jump table; or an
+"unknown".  It is filled in when the instructions are resolved.
+
+  # table of the distance from the table to each case, for a position-independent switch
+  $writer->label($table)->data_i32($case_a - $table)->data_i32($case_b - $table);
+
 =cut
 
-sub data_i8  { $_[0]{_buf} .= pack('C', _check_imm($_[1],  8) & 0xFF);   $_[0] }
-sub data_i16 { $_[0]{_buf} .= pack('v', _check_imm($_[1], 16) & 0xFFFF); $_[0] }
-sub data_i32 { $_[0]{_buf} .= pack('V', _check_imm($_[1], 32));          $_[0] }
-sub data_i64 { $_[0]{_buf} .= pack('Q<', $_[1]); $_[0] }
+sub data_i8 {
+	return $_[0]->_mark_unresolved(1, encode => '_repack', bits => 8, value => $_[1]) if ref $_[1];
+	$_[0]{_buf} .= pack('C', _check_imm($_[1], 8) & 0xFF);
+	$_[0]
+}
+sub data_i16 {
+	return $_[0]->_mark_unresolved(2, encode => '_repack', bits => 16, value => $_[1]) if ref $_[1];
+	$_[0]{_buf} .= pack('v', _check_imm($_[1], 16) & 0xFFFF);
+	$_[0]
+}
+sub data_i32 {
+	return $_[0]->_mark_unresolved(4, encode => '_repack', bits => 32, value => $_[1]) if ref $_[1];
+	$_[0]{_buf} .= pack('V', _check_imm($_[1], 32));
+	$_[0]
+}
+sub data_i64 {
+	return $_[0]->_mark_unresolved(8, encode => '_repack', bits => 64, value => $_[1]) if ref $_[1];
+	$_[0]{_buf} .= pack('Q<', $_[1]);
+	$_[0]
+}
 
 =head2 data_f32, data_f64
 
@@ -994,20 +1021,21 @@ sub _append_mov_reg_mem {
 			$opstr= "\x48".$opstr if $bits == 64;
 			$opstr= "\x66".$opstr if $bits == 16;
 			# Do the dance for values which haven't been resolved yet
-			my $val= looks_like_number($disp)? $disp : $disp->value;
-			if (!defined $val) {
+			if (ref $disp && !looks_like_number($disp)) {
 				$self->_mark_unresolved(
 					10, # longest instruction possible, not the greatest guess.
 					encode => sub {
-						my $v= $disp->value;
-						defined $v or croak "Placeholder $disp has not been assigned";
+						my $obj= $_[1]{value};
+						my $v= $obj->value;
+						defined $v or croak "Value '".($obj->can('name')? $obj->name : $obj)."' has not been assigned";
 						return $v > 0x7FFFFFFF? $opstr . pack('Q<', $v)
 							: ($bits == 16? "\x66":'')
 							. $_[0]->_encode_op_reg_mem($bits == 64? 8 : 0, $opcode, 0, undef, $v);
-					}
+					},
+					value => $disp,
 				);
 			} else {
-				$self->{_buf} .= $opstr . pack('Q<', $val);
+				$self->{_buf} .= $opstr . pack('Q<', $disp);
 			}
 			return $self;
 		}
@@ -2561,7 +2589,16 @@ sub _append_op_reg_mem {
 			$disp= ref $$disp? $$disp : defined $$disp? $self->get_label($$disp) : ($$disp= $self->get_label)
 				if ref $disp eq 'SCALAR' || ref $disp eq 'REF';
 			$rip= $self->get_label;
-			$disp= bless { rip => $rip, label => $disp }, 'CPU::x86_64::InstructionWriter::RipRelative';
+			# The displacement may also be "label + constant"
+			my ($target, $constant)= ($disp, 0);
+			if (ref($disp)->isa('CPU::x86_64::InstructionWriter::Difference')) {
+				defined $disp->minus_label
+					and croak "RIP-relative address can't be the difference of two labels";
+				($target, $constant)= ($disp->label, $disp->constant);
+			}
+			$disp= CPU::x86_64::InstructionWriter::RipRelative->new(
+				label => $target, rip => $rip, constant => $constant
+			);
 		}
 	}
 	$self->{_buf} .= $prefix if defined $prefix;
@@ -2991,13 +3028,15 @@ sub _mark_unresolved {
 
 sub _repack {
 	my ($self, $params)= @_;
-	use integer;
-	my $v= $params->{value}->value;
-	defined $v or croak "Placeholder $params->{value} has not been assigned";
+	my $obj= $params->{value};
+	my $v= $obj->value;
+	defined $v or croak "Value '".($obj->can('name')? $obj->name : $obj)."' has not been assigned";
 	my $bits= $params->{bits};
-	my $pack= $bits <= 8? 'C' : $bits <= 16? 'v' : $bits <= 32? 'V' : $bits <= 64? 'Q<' : die "Unhandled bits $bits\n";
-	$bits == 64 || (($v >> $bits) == ($v >> ($bits+1))) or croak "$v is wider than $bits bits";
-	return pack($pack, $v & ~(~0 << $bits));
+	return pack('Q<', $v) if $bits == 64;
+	_check_imm($v, $bits);
+	return $bits == 8? pack('C', $v & 0xFF)
+		: $bits == 16? pack('v', $v & 0xFFFF)
+		: pack('V', $v);
 }
 
 #=head2 C<_resovle>
