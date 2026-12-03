@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer iterate_mem_addr_combos asm_ok @r64 @r32 @r16 @r8 @r8h @immed32 @immed16 @immed8 hex_dump );
+use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok @r64 @r32 @r16 @r8 @r8h @immed32 @immed16 @immed8 hex_dump );
 use Test::More;
 
 subtest data => \&test_data;
@@ -48,5 +48,105 @@ sub test_string_tables {
 		or diag hex_dump($w->bytes);
 	is( $labels{test}->offset, 18, 'test merged with atest' );
 }
+
+# Integer and float data must come out the way NASM writes it: one byte per data_i8 whatever
+# the sign, and little-endian floats regardless of the host perl's byte order.
+subtest data_vs_nasm => sub {
+	asm_cases_ok([
+		(map { my $v= $_; [ "db $v", sub { new_writer->data_i8($v)->bytes } ] } -1, -128, 127, 128, 255),
+		(map { my $v= $_; [ "dd $v", sub { new_writer->data_f32($v)->bytes } ] } '0.0', '1.5', '-0.375', '1024.0'),
+		(map { my $v= $_; [ "dq $v", sub { new_writer->data_f64($v)->bytes } ] } '0.0', '1.5', '-0.375', '1024.0'),
+	], 'data_i8, data_f32, data_f64' );
+	# A value that doesn't fit must croak, and never put a wide character into the buffer
+	my $bytes= eval { new_writer->data_i8(300)->nop->bytes };
+	ok( !defined $bytes, 'data_i8(300) croaks' )
+		or diag "assembled to: " . hex_dump($bytes) . (utf8::is_utf8($bytes)? ' (buffer became a character string)' : '');
+};
+
+# data_i64 and data_i32 accept a label, and write the label's absolute address once that
+# is known.  They also accept the difference of two labels, which needs no start address.
+# Each case is assembled by NASM in a section of its own that starts at the same address
+# the writer is given, so that several cases fit in one block.
+subtest data_labels => sub {
+	asm_cases_ok([
+		# label already anchored, start address known from the beginning
+		[ "section .c1 vstart=0x1000 align=1\nnop\nt1: ret\ndq t1", sub {
+			my $w= new_writer(start_address => 0x1000);
+			$w->nop->label(my $t1)->ret;
+			$w->data_i64($t1)->bytes;
+		}],
+		# a jump table: switch on RCX
+		[ "section .c2 vstart=0x2000 align=1\njmp [table2+rcx*8]\ncase_a: nop\ncase_b: ret\ntable2: dq case_a, case_b", sub {
+			my $w= new_writer(start_address => 0x2000);
+			$w->jmp_abs_mem([undef, \'table2', 'rcx', 8])
+				->label('case_a')->nop
+				->label('case_b')->ret
+				->label('table2')->data_i64($w->get_label('case_a'))->data_i64($w->get_label('case_b'))
+				->bytes;
+		}],
+		# label anchored after the data, and start address supplied last
+		[ "section .c3 vstart=0x3000 align=1\ndq fwd3\nnop\nfwd3: ret", sub {
+			my $w= new_writer;
+			my $fwd= $w->get_label;
+			$w->data_i64($fwd)->nop->label($fwd)->ret;
+			$w->start_address->value(0x3000);
+			$w->bytes;
+		}],
+		# 32-bit absolute address
+		[ "section .c4 vstart=0x4000 align=1\nnop\nt4: ret\ndd t4", sub {
+			my $w= new_writer(start_address => 0x4000);
+			$w->nop->label(my $t4)->ret;
+			$w->data_i32($t4)->bytes;
+		}],
+		# a position-independent jump table: offsets of each case from the table, plus a
+		# negative difference.  Subtracting labels uses the overloaded minus.
+		[ "section .c5 align=1\ntable5: dd case5a - table5, case5b - table5, table5 - case5b\ncase5a: nop\ncase5b: ret", sub {
+			my $w= new_writer;
+			my ($table, $case_a, $case_b)= map $w->get_label, 1..3;
+			$w->label($table)
+				->data_i32($case_a - $table)->data_i32($case_b - $table)->data_i32($table - $case_b)
+				->label($case_a)->nop
+				->label($case_b)->ret
+				->bytes;
+		}],
+		# 64-bit difference
+		[ "section .c6 align=1\nstart6: times 300 nop\nend6: dq end6 - start6", sub {
+			my $w= new_writer;
+			my ($start, $end)= map $w->get_label, 1..2;
+			$w->label($start)->nop(300)->label($end)->data_i64($end - $start)->bytes;
+		}],
+	], 'data_i64 and data_i32 with labels and label differences' );
+};
+
+# The string-table idiom from the SYNOPSIS and the example scripts:
+#   ->lea(REG, [RIP => \$str{$text}]) ... ->data_str(\%str)
+subtest rip_relative_string_table => sub {
+	asm_cases_ok([
+		# The label auto-created for the undef hash element must be stored back into the
+		# hash, so that data_str anchors that same label.
+		[ qq{lea rsi, [rel msg1]\nret\nmsg1: db "Hello World", 10, 0}, sub {
+			my %str;
+			my $msg= "Hello World\n";
+			new_writer->lea('rsi', [rip => \$str{$msg}])->ret->data_str(\%str)->bytes;
+		}],
+		# Once the hash element holds a label object (as it does after its first use), a
+		# reference to it is a REF rather than a SCALAR.  It must still be accepted.
+		[ qq{lea rsi, [rel msg2]\nret\nmsg2: db "Hi", 10, 0}, sub {
+			my $msg= "Hi\n";
+			my $w= new_writer;
+			my %str= ( $msg => $w->get_label );
+			$w->lea('rsi', [rip => \$str{$msg}])->ret->data_str(\%str)->bytes;
+		}],
+		# The natural way to hit both of the above: refer to the same entry twice
+		[ qq{lea rsi, [rel msg3]\nlea rdi, [rel msg3]\nret\nmsg3: db "Hi", 10, 0}, sub {
+			my %str;
+			my $msg= "Hi\n";
+			new_writer
+				->lea('rsi', [rip => \$str{$msg}])
+				->lea('rdi', [rip => \$str{$msg}])
+				->ret->data_str(\%str)->bytes;
+		}],
+	], 'lea of string-table entries' );
+};
 
 done_testing;

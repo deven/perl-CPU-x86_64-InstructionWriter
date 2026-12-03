@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer iterate_mem_addr_combos asm_ok @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 );
+use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 );
 use Test::More;
 
 subtest call => \&call;
@@ -112,5 +112,14 @@ sub pop_ {
 	
 	asm_ok( \@out, \@asm, 'push' );
 }
+
+# Every instruction method returns the writer, for chaining
+subtest cpuid => sub {
+	isa_ok( new_writer->cpuid, 'CPU::x86_64::InstructionWriter', 'return value of ->cpuid' );
+	asm_cases_ok([
+		[ "cpuid\nret", sub { new_writer->cpuid->ret->bytes } ],
+	], 'cpuid in a chain' );
+	done_testing;
+};
 
 done_testing;

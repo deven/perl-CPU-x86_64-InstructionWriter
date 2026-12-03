@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer iterate_mem_addr_combos asm_ok @r64 @r32 @r16 @r8 @r8h @immed32 @immed16 @immed8 );
+use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok @r64 @r32 @r16 @r8 @r8h @immed32 @immed16 @immed8 );
 use Test::More;
 
 my @shift8=  (0, 1, 2, 4, 7);
@@ -328,5 +328,40 @@ sub sar_mem {
 	
 	done_testing;
 }
+
+# The generic shift methods must be able to reach the shift-by-CL variants.  The dispatcher
+# looks for NN_reg_reg / NN_mem_reg, so those exist as trampolines that accept only the CL
+# register as the shift count.
+subtest shift_by_cl => sub {
+	my @cases;
+	for my $op (qw( shl shr sar )) {
+		for ([ 64 => 'rax', 'r12' ], [ 32 => 'eax', 'r12d' ], [ 16 => 'ax', 'r12w' ], [ 8 => 'al', 'r12b' ]) {
+			my ($bits, @regs)= @$_;
+			my $method= "$op${bits}_reg_reg";
+			for my $reg (@regs) {
+				push @cases, [ "$op $reg, cl", sub { new_writer->$op($reg, 'cl')->bytes } ];
+				push @cases, [ "$op $reg, cl", sub { new_writer->$method($reg, 'CL')->bytes } ];
+			}
+		}
+		for ([ 64 => 'qword' ], [ 32 => 'dword' ], [ 16 => 'word' ], [ 8 => 'byte' ]) {
+			my ($bits, $size)= @$_;
+			push @cases, [ "$op $size [rbx+8], cl", sub { new_writer->$op(['rbx', 8], 'cl', $bits)->bytes } ];
+		}
+	}
+	asm_cases_ok( \@cases, "shl/shr/sar(reg, 'cl') and (mem, 'cl', bits)" );
+
+	# Any other register as the shift count is an error
+	for my $op (qw( shl shr sar )) {
+		for my $count (qw( dl ch cx ecx rcx )) {
+			my $bytes= eval { new_writer->$op('rax', $count)->bytes };
+			ok( !defined $bytes, "$op('rax', '$count') is rejected" );
+		}
+		# With a memory operand the width must be given: it can't be taken from CL.
+		# NASM rejects "shl [rbx+8], cl" with "operation size not specified".
+		my $bytes= eval { new_writer->$op(['rbx', 8], 'cl')->bytes };
+		ok( !defined $bytes, "$op(mem, 'cl') without a bit width is rejected" );
+	}
+	done_testing;
+};
 
 done_testing;

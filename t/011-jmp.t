@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer iterate_mem_addr_combos asm_ok @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 );
+use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok unknown @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 );
 use Test::More;
 
 subtest forward => sub {
@@ -63,6 +63,49 @@ subtest jmp_abs_mem => sub {
 	);
 	asm_ok( \@out, \@asm, 'jmp [MEM...]' );
 	
+	done_testing;
+};
+
+# A number given to a jump is a label name, never an offset.  Names that are false in perl
+# (0) have to work too.
+subtest numeric_label_names => sub {
+	asm_cases_ok([
+		[ "jmp L0\nnop\nL0: jne L42\nnop\nL42: loop L0\nret", sub {
+			new_writer->jmp(0)->nop->label(0)->jne(42)->nop->label(42)->loop(0)->ret->bytes;
+		}],
+	], 'labels named 0 and 42' );
+	done_testing;
+};
+
+# jmp_rel takes a numeric offset from the end of the instruction and always emits the 5-byte
+# rel32 form, like call_rel, so that the instruction has a fixed size and can be patched.
+subtest jmp_rel => sub {
+	asm_cases_ok([
+		[ 'jmp near $+15',           sub { new_writer->jmp_rel(10)->bytes } ],
+		[ 'jmp near $+5',            sub { new_writer->jmp_rel(0)->bytes } ],
+		[ 'jmp near $',              sub { new_writer->jmp_rel(-5)->bytes } ],
+		[ 'jmp near $+5+0x12345',    sub { new_writer->jmp_rel(0x12345)->bytes } ],
+		[ 'jmp near $-0x12345',      sub { new_writer->jmp_rel(-0x12345 - 5)->bytes } ],
+		# the offset may be bound later, as with call_rel
+		[ 'jmp near $+15',           sub { my $ofs= unknown; my $w= new_writer->jmp_rel($ofs); $ofs->value(10); $w->bytes } ],
+	], 'jmp_rel' );
+	done_testing;
+};
+
+# A jump across an alignment directive can flip-flop: as a short jump the padding makes
+# the target too far, as a long jump the padding shrinks and the target is close enough
+# again.  Resolution must still terminate, and arrive at the same encoding NASM does.
+subtest jump_over_align => sub {
+	asm_cases_ok([
+		[ "jmp target\nalign 8\ntimes 122 nop\ntarget: ret", sub {
+			local $SIG{ALRM}= sub { die "timed out after 2 seconds (resolve never converges)\n" };
+			alarm 2;
+			my $bytes= eval { new_writer->jmp('target')->align8->nop(122)->label('target')->ret->bytes };
+			alarm 0;
+			defined $bytes or die $@;
+			$bytes;
+		}],
+	], 'forward jump over align8' );
 	done_testing;
 };
 

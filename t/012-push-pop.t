@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer asm_ok @r64 @immed32 iterate_mem_addr_combos );
+use TestASM qw( new_writer asm_ok asm_cases_ok @r64 @immed32 iterate_mem_addr_combos );
 use Test::More;
 
 my (@asm, @out);
@@ -21,5 +21,55 @@ for my $immed (@immed32) {
 }
 
 asm_ok( \@out, \@asm, 'push / pop' );
+
+# With no register to take the width from, push() of an immediate defaults to the 64-bit
+# push, which is what NASM does for a bare "push 5".
+asm_cases_ok(
+	[ map { my $immed= $_; [ "push $immed", sub { new_writer->push($immed)->bytes } ] } @immed32 ],
+	'push(imm) without a bit width is the 64-bit push' );
+
+# An immediate that doesn't fit must croak instead of being silently truncated
+for ([ 'push64_imm(2**40)' => sub { new_writer->push64_imm(2**40) } ], [ 'push(2**40, 64)' => sub { new_writer->push(2**40, 64) } ]) {
+	my ($desc, $code)= @$_;
+	my $bytes= eval { $code->()->bytes };
+	ok( !defined $bytes, "$desc croaks" )
+		or diag "assembled to: " . join(' ', map sprintf('%02X', ord), split //, $bytes);
+}
+
+# The push and pop methods share their names with perl builtins that the module itself
+# uses.  They must exist however the module is loaded (INIT blocks don't run for a runtime
+# require, string eval, Module::Runtime, plugin loaders...), and defining them must not
+# disturb compilation of the module: loading has to be silent.
+subtest load_at_compile_time_and_runtime => sub {
+	for ([ 'use' => 'use CPU::x86_64::InstructionWriter;' ], [ 'runtime require' => 'require CPU::x86_64::InstructionWriter;' ]) {
+		my ($how, $load)= @$_;
+		my $code= <<'__';
+			BEGIN { open STDERR, '>&', \*STDOUT or die $! }
+			use warnings;
+			LOAD_THE_MODULE
+			for my $method (qw( push pop )) {
+				print "$method=", (CPU::x86_64::InstructionWriter->can($method)? 'yes' : 'no'), "\n";
+			}
+			my $bytes= eval { CPU::x86_64::InstructionWriter->new->push('rax')->pop('rbx')->bytes };
+			print "bytes=", (defined $bytes? unpack('H*', $bytes) : "died: $@"), "\n";
+__
+		$code =~ s/LOAD_THE_MODULE/$load/;
+		open my $child, '-|', $^X, (map "-I$_", grep !ref, @INC), '-e', $code
+			or die "Can't run $^X: $!";
+		my $output= do { local $/; <$child> };
+		close $child;
+		my ($hex)= $output =~ /^bytes=((?:[0-9a-f]{2})+)$/m;
+		my @other= grep !/^(?:push|pop|bytes)=/, split /\n/, $output;
+
+		my $ok= 1;
+		$ok &= ok( $output =~ /^push=yes$/m, "push method exists after $how" );
+		$ok &= ok( $output =~ /^pop=yes$/m,  "pop method exists after $how" );
+		$ok &= ok( !@other, "loading with $how prints no warnings" );
+		diag "output of child perl:\n$output" unless $ok;
+		asm_ok( [ defined $hex? pack('H*', $hex) : '' ], [ "push rax\npop rbx" ],
+			"push / pop assemble correctly after $how" );
+	}
+	done_testing;
+};
 
 done_testing;

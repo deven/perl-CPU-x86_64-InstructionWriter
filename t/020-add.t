@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer iterate_mem_addr_combos asm_ok @r64 @r32 @r16 @r8 @immed32 @immed16 @immed8 );
+use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok unknown @r64 @r32 @r16 @r8 @immed32 @immed16 @immed8 );
 use Test::More;
 
 subtest add_reg_reg => \&add_reg_reg;
@@ -363,5 +363,27 @@ sub addcarry_const_mem {
 	
 	done_testing;
 }
+
+# A displacement that is bound after the instruction has been declared, combined with an
+# ordinary immediate.  All of these instructions share one encoder, so they are tested here
+# together rather than in each instruction's own file.
+subtest mem_imm_lazy_displacement => sub {
+	my @cases;
+	for my $op (qw( add addcarry sub and or xor cmp )) {
+		my $nasm_op= $op eq 'addcarry'? 'adc' : $op;
+		for ([ 64 => 'qword' ], [ 32 => 'dword' ], [ 16 => 'word' ], [ 8 => 'byte' ]) {
+			my ($bits, $size)= @$_;
+			my $method= "$op${bits}_mem_imm";
+			push @cases, [ "$nasm_op $size [rbx+8], 5", sub {
+				my $disp= unknown;
+				my $w= new_writer->$method(['rbx', $disp], 5);
+				$disp->value(8);
+				$w->bytes;
+			}];
+		}
+	}
+	asm_cases_ok( \@cases, 'NN_mem_imm with unknown displacement' );
+	done_testing;
+};
 
 done_testing;

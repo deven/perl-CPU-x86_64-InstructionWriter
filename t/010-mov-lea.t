@@ -4,7 +4,7 @@ use warnings;
 no warnings 'portable';
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer iterate_mem_addr_combos asm_ok int64 @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 unknown );
+use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok int64 @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8 unknown );
 use Test::More;
 
 sub test_mov_reg {
@@ -17,6 +17,19 @@ sub test_mov_reg {
 		}
 	}
 	asm_ok( \@out, \@asm, '64-bit reg-to-reg instructions' );
+
+	for ([ 32 => \@r32 ], [ 16 => \@r16 ], [ 8 => \@r8 ]) {
+		my ($bits, $regs)= @$_;
+		my $method= "mov${bits}_reg_reg";
+		@asm= (); @out= ();
+		for my $src (@$regs) {
+			for my $dst (@$regs) {
+				push @asm, "mov $dst, $src";
+				push @out, new_writer->$method($dst, $src)->bytes;
+			}
+		}
+		asm_ok( \@out, \@asm, "$bits-bit reg-to-reg instructions" );
+	}
 	done_testing;
 }
 
@@ -59,6 +72,86 @@ sub test_mov_const {
 	asm_ok( \@out, \@asm, 'mov8_const' );
 
 	done_testing;
+}
+
+# An immediate that doesn't fit must croak, like the arithmetic instructions already do,
+# instead of being silently truncated.  Only values that are unambiguously too wide are
+# used here.
+sub test_mov_imm_out_of_range {
+	my @too_wide= (
+		[ "mov8_reg_imm('al', 300)",            sub { new_writer->mov8_reg_imm('al', 300) } ],
+		[ "mov16_reg_imm('ax', 0x10005)",       sub { new_writer->mov16_reg_imm('ax', 0x10005) } ],
+		[ "mov32_reg_imm('eax', 2**32+5)",      sub { new_writer->mov32_reg_imm('eax', 2**32 + 5) } ],
+		[ "mov('al', 300)",                     sub { new_writer->mov('al', 300) } ],
+		[ "mov('eax', 2**32+5)",                sub { new_writer->mov('eax', 2**32 + 5) } ],
+		[ "mov8_mem_imm(['rbx'], 300)",         sub { new_writer->mov8_mem_imm(['rbx'], 300) } ],
+		[ "mov16_mem_imm(['rbx'], 0x10005)",    sub { new_writer->mov16_mem_imm(['rbx'], 0x10005) } ],
+		[ "mov32_mem_imm(['rbx'], 2**32+5)",    sub { new_writer->mov32_mem_imm(['rbx'], 2**32 + 5) } ],
+		[ "mov64_mem_imm(['rbx'], 2**40)",      sub { new_writer->mov64_mem_imm(['rbx'], 2**40) } ],
+		[ "mov(['rbx'], 2**40, 64)",            sub { new_writer->mov(['rbx'], 2**40, 64) } ],
+		# The 32-bit immediate of a 64-bit instruction is sign-extended, so 0xFFFFFFFF
+		# would be stored as 0xFFFFFFFFFFFFFFFF.  add64_reg_imm already refuses this
+		# value as "wider than 32-bit".
+		[ "mov64_mem_imm(['rbx'], 0xFFFFFFFF)", sub { new_writer->mov64_mem_imm(['rbx'], 0xFFFFFFFF) } ],
+	);
+	for (@too_wide) {
+		my ($desc, $code)= @$_;
+		local $SIG{__WARN__}= sub {};
+		my $bytes= eval { $code->()->bytes };
+		ok( !defined $bytes, "$desc croaks" )
+			or diag "assembled to: " . join(' ', map sprintf('%02X', ord), split //, $bytes);
+	}
+	# Controls: the full unsigned and signed ranges stay legal
+	my (@asm, @out);
+	push @asm, join "\n",
+		'mov al, 0xFF', 'mov al, -1', 'mov ax, 0xFFFF', 'mov ax, -1', 'mov eax, 0xFFFFFFFF', 'mov eax, -1',
+		'mov byte [rbx], 0xFF', 'mov word [rbx], 0xFFFF', 'mov dword [rbx], 0xFFFFFFFF',
+		'mov qword [rbx], 0x7FFFFFFF', 'mov qword [rbx], -1';
+	push @out, new_writer
+		->mov8_reg_imm('al', 0xFF)->mov8_reg_imm('al', -1)
+		->mov16_reg_imm('ax', 0xFFFF)->mov16_reg_imm('ax', -1)
+		->mov32_reg_imm('eax', 0xFFFFFFFF)->mov32_reg_imm('eax', -1)
+		->mov8_mem_imm(['rbx'], 0xFF)->mov16_mem_imm(['rbx'], 0xFFFF)->mov32_mem_imm(['rbx'], 0xFFFFFFFF)
+		->mov64_mem_imm(['rbx'], 0x7FFFFFFF)->mov64_mem_imm(['rbx'], -1)->bytes;
+	asm_ok( \@out, \@asm, 'in-range immediates still accepted' );
+}
+
+# Values that are bound after the instruction has been declared
+sub test_mov_lazy {
+	asm_cases_ok([
+		# An instruction may carry more than one lazily-bound value
+		(map {
+			my ($method, $size)= @$_;
+			[ "mov $size [rbx+8], 5", sub {
+				my ($disp, $imm)= (unknown, unknown);
+				my $w= new_writer->$method(['rbx', $disp], $imm);
+				$disp->value(8);
+				$imm->value(5);
+				$w->bytes;
+			}]
+		} [ mov64_mem_imm => 'qword' ], [ mov32_mem_imm => 'dword' ], [ mov16_mem_imm => 'word' ], [ mov8_mem_imm => 'byte' ]),
+		# start_address may be assigned after instructions have been declared.  Labels
+		# created before the assignment must see it.
+		[ "nop\nmov rax, 0x1000", sub {
+			my $w= new_writer;
+			$w->label(my $start)->nop;
+			$w->mov('rax', $start);
+			$w->start_address(0x1000);
+			$w->bytes;
+		}],
+		# The difference of two labels as an immediate: the length of some data.  It must
+		# track the labels as instructions between them are resolved (a jump that grows).
+		[ "mov edx, msg_end - msg\nret\nmsg: db 'Hello World', 10\nmsg_end:", sub {
+			my $w= new_writer;
+			my ($start, $end)= map $w->get_label, 1..2;
+			$w->mov('edx', $end - $start)->ret->label($start)->data("Hello World\n")->label($end)->bytes;
+		}],
+		[ "mov edx, span_end - span\nspan: jmp span_far\ntimes 200 nop\nspan_far:\nspan_end: ret", sub {
+			my $w= new_writer;
+			my ($start, $end)= map $w->get_label, 1..2;
+			$w->mov('edx', $end - $start)->label($start)->jmp('span_far')->nop(200)->label('span_far')->label($end)->ret->bytes;
+		}],
+	], 'lazy displacement, immediate, start_address, and label difference' );
 }
 
 sub test_mov_rip_rel {
@@ -213,6 +306,7 @@ sub test_lea {
 			\@out, sub { new_writer->lea16_reg_mem($reg, [@_])->bytes }
 		);
 	}
+	asm_ok( \@out, \@asm, 'lea16_reg_mem' );
 
 	@asm= (); @out= ();
 	for my $reg (@r32) {
@@ -232,15 +326,26 @@ sub test_lea {
 	}
 	asm_ok( \@out, \@asm, 'lea64_reg_mem' );
 
+	# LEA with a register source (ModRM mod=11) is an invalid instruction; the CPU raises
+	# #UD and NASM refuses to assemble it.
+	for ([ lea64_reg_reg => 'rax', 'rbx' ], [ lea32_reg_reg => 'eax', 'ebx' ], [ lea16_reg_reg => 'ax', 'bx' ], [ lea => 'rax', 'rbx' ]) {
+		my ($method, @regs)= @$_;
+		my $bytes= eval { new_writer->$method(@regs)->bytes };
+		ok( !defined $bytes, "$method(reg, reg) is rejected" )
+			or diag "assembled to invalid instruction: " . join(' ', map sprintf('%02X', ord), split //, $bytes);
+	}
+
 	done_testing;
 }
 
 subtest mov_reg => \&test_mov_reg;
 subtest mov_const => \&test_mov_const;
+subtest mov_imm_out_of_range => \&test_mov_imm_out_of_range;
 subtest mov_mem => \&test_mov_mem;
 subtest mov_rip_rel => \&test_mov_rip_rel;
 subtest mov_mem_imm => \&test_mov_mem_imm;
 subtest mov_ax_addr => \&test_mov_ax_addr;
+subtest mov_lazy => \&test_mov_lazy;
 subtest mov => \&test_mov;
 subtest lea => \&test_lea;
 done_testing;

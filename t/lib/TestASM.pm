@@ -12,7 +12,7 @@ use CPU::x86_64::InstructionWriter ':unknown';
 use CPU::x86_64::InstructionWriter::_int32 qw/ int64 pack /;
 
 our @EXPORT_OK= qw( int64 pack reference_assemble iterate_mem_addr_combos
-	hex_diff have_nasm asm_ok new_writer
+	hex_diff have_nasm asm_ok asm_cases_ok new_writer
 	@r128 @r64 @r32 @r16 @r8 @r8h @immed64 @immed32 @immed16 @immed8
 	unknown unknown8 unknown16 unknown32 unknown64 unknown7 unknown15 unknown31 unknown63
 	hex_dump hex_diff
@@ -114,6 +114,34 @@ sub asm_ok {
 		# Use a binary search to find which instructions failed
 		eval { show_bad_instructions($output, $asm_text, 0, $#$output) };
 	}
+}
+
+# Like asm_ok, but for code that might die.  Takes an arrayref of [ $asm_text, $coderef ]
+# pairs where each coderef returns the assembled bytes for that text.  All of the text is
+# assembled as one block.  If any coderef dies, the test fails and reports each exception
+# instead of aborting the test script.  The reference assembly is requested either way, so
+# that the nasm cache gets populated even while the code being tested is broken.
+sub asm_cases_ok {
+	my ($cases, $message)= @_;
+	my (@asm, @out, @died);
+	for (@$cases) {
+		my ($asm, $code)= @$_;
+		push @asm, $asm;
+		my $bytes= eval { $code->() };
+		if (defined $bytes) {
+			push @out, $bytes;
+		} else {
+			(my $asm_str= $asm) =~ s/\n/; /g;
+			push @died, "$asm_str died: $@";
+		}
+	}
+	return asm_ok(\@out, \@asm, $message)
+		unless @died;
+	eval { reference_assemble(join("\n", @asm)) };
+	fail $message;
+	diag $_ for @died[0 .. ($#died < 7? $#died : 7)];
+	diag "(and ".(@died - 8)." more of ".scalar(@$cases)." cases died)" if @died > 8;
+	return 0;
 }
 
 # This attempts to take an arrayref of processor instructions and corresponding arrayref of
