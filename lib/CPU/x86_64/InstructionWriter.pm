@@ -476,12 +476,13 @@ sub data_i64 { $_[0]{_buf} .= pack('Q<', $_[1]); $_[0] }
 
 =head2 data_f32, data_f64
 
-Pack a floating point number into the given bit-length (float or double) and append it.
+Pack a floating point number into the given bit-length (float or double) and append it,
+in little-endian byte order regardless of the byte order of the host.
 
 =cut
 
-sub data_f32 { $_[0]{_buf} .= pack('f', $_[1]); $_[0] }
-sub data_f64 { $_[0]{_buf} .= pack('d', $_[1]); $_[0] }
+sub data_f32 { $_[0]{_buf} .= pack('f<', $_[1]); $_[0] }
+sub data_f64 { $_[0]{_buf} .= pack('d<', $_[1]); $_[0] }
 
 =head2 data_str
 
@@ -563,6 +564,7 @@ Uses EAX as a parameter, and clobbers EAX, EBX, ECX, and EDX with cpu informatio
 
 sub cpuid {
 	$_[0]{_buf} .= "\x0F\xA2";
+	$_[0];
 }
 
 #=item cpuid_test_op_support(@op_names)
@@ -916,7 +918,7 @@ Copy second register to first register.  Copies full 64-bit value.
 sub mov64_reg_reg { shift->_append_op64_reg_reg(0x89, $_[1], $_[0]) }
 sub mov32_reg_reg { shift->_append_op32_reg_reg(0x89, $_[1], $_[0]) }
 sub mov16_reg_reg { shift->_append_op16_reg_reg(0x89, $_[1], $_[0]) }
-sub mov8_reg_reg  { shift->_append_op8_reg_reg (0x89, $_[1], $_[0]) }
+sub mov8_reg_reg  { shift->_append_op8_reg_reg (0x88, $_[1], $_[0]) }
 
 =item C<mov##_mem_reg($mem, $reg)>
 
@@ -1065,27 +1067,23 @@ TODO...
 Dispatch to a variant of LEA based on argument types.
 
 =item C<lea16_reg_mem($reg16, \@mem)>
+
 =item C<lea32_reg_mem($reg32, \@mem)>
+
 =item C<lea64_reg_mem($reg64, \@mem)>
-=item C<lea16_reg_reg($reg16, $reg64)>
-=item C<lea32_reg_reg($reg32, $reg64)>
-=item C<lea64_reg_reg($reg64, $reg64)>
 
 =back
 
-Load the address of the 64-bit value stored at L<memory location>.
-It is essentially a shorthand for two memory load operations where the first
-is loading a pointer and the second is loading the value it points to.
+Load the address described by a L</memory location> into a register, without reading
+memory.  The source must be a memory location; to copy an address that is already in a
+register, use C<< [ $reg ] >> as the memory location.
 
 =cut
 
 sub lea { splice(@_,1,0,'lea'); &_autodetect_signature_2 }
 
-sub lea16_reg_reg { $_[0]->_append_op16_reg_reg(   0x8D, $_[1], $_[2]) }
 sub lea16_reg_mem { $_[0]->_append_op16_reg_mem(0, 0x8D, $_[1], $_[2]) }
-sub lea32_reg_reg { $_[0]->_append_op32_reg_reg(   0x8D, $_[1], $_[2]) }
 sub lea32_reg_mem { $_[0]->_append_op32_reg_mem(0, 0x8D, $_[1], $_[2]) }
-sub lea64_reg_reg { $_[0]->_append_op64_reg_reg(   0x8D, $_[1], $_[2]) }
 sub lea64_reg_mem { $_[0]->_append_op64_reg_mem(8, 0x8D, $_[1], $_[2]) }
 
 =head2 ADD, ADC
@@ -1849,10 +1847,10 @@ sub idiv8_mem  { $_[0]->_append_op_reg_mem(undef, 0, 0xF6, 7, $_[1]) }
 #
 #=item mul16_mem_imm
 
-sub mul64_dxax_reg { shift->_append_op64_regnum_reg(8, 0xF7, 5, @_) }
-sub mul32_dxax_reg { shift->_append_op32_regnum_reg(0, 0xF7, 5, @_) }
-sub mul16_dxax_reg { shift->_append_op16_regnum_reg(0, 0xF7, 5, @_) }
-sub mul8_ax_reg    { shift->_append_op8_regnum_reg (0, 0xF6, 5, @_) }
+sub mul64_dxax_reg { shift->_append_op64_regnum_reg(8, 0xF7, 4, @_) }
+sub mul32_dxax_reg { shift->_append_op32_regnum_reg(0xF7, 4, @_) }
+sub mul16_dxax_reg { shift->_append_op16_regnum_reg(0xF7, 4, @_) }
+sub mul8_ax_reg    { shift->_append_op8_regnum_reg (0xF6, 4, @_) }
 
 #sub mul64s_reg { shift->_append_op64_reg_reg(8, 
 
@@ -2506,7 +2504,11 @@ sub _append_op_reg_mem {
 	if (defined $base_reg) {
 		$base_reg= $regnum64{$base_reg} // croak "$base_reg is not a valid 64-bit register";
 		if (($base_reg & 0x40) && ref $disp) { # RIP-relative
-			$disp= $self->get_label($$disp) if ref $disp eq 'SCALAR';
+			# A reference to a variable names the label indirectly: the variable may hold
+			# a label object (the reference is then a REF), a label name, or undef, in
+			# which case it receives a new label.
+			$disp= ref $$disp? $$disp : defined $$disp? $self->get_label($$disp) : ($$disp= $self->get_label)
+				if ref $disp eq 'SCALAR' || ref $disp eq 'REF';
 			$rip= $self->get_label;
 			$disp= bless { rip => $rip, label => $disp }, 'CPU::x86_64::InstructionWriter::RipRelative';
 		}
@@ -2836,8 +2838,8 @@ sub _append_possible_unknown {
 	my ($self, $encoder, $encoder_args, $unknown_pos, $estimated_length)= @_;
 	my $u= $encoder_args->[$unknown_pos];
 	if (ref $u && !looks_like_number($u)) {
-		$u= defined $$u? $self->get_label($$u) : ($$u= $self->get_label)
-			if ref $u eq 'SCALAR';
+		$u= ref $$u? $$u : defined $$u? $self->get_label($$u) : ($$u= $self->get_label)
+			if ref $u eq 'SCALAR' || ref $u eq 'REF';
 		ref($u)->can('value')
 			or croak "Expected object with '->value' method";
 		$self->_mark_unresolved(
