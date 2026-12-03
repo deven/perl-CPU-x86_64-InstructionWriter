@@ -1,3 +1,26 @@
+Unreleased
+  * New instructions: mul, imul, sbb, rol, ror, rcl, rcr, xchg, bswap, stos, lods, int3, ud2,
+    hlt, rdtsc, pushfq, popfq, jmp_rel, and the lock prefix
+  * New SSE instructions: addss/sd, subss/sd, mulss/sd, divss/sd, sqrtss/sd, ucomiss/sd,
+    cvtsi2ss/sd, cvttss2si, cvttsd2si, cvtss2sd, cvtsd2ss, xorps, pxor, movaps, movups,
+    movdqa, movdqu
+  * Label arithmetic: $end - $start and $label + $n give a value that is resolved late
+    (new class CPU::x86_64::InstructionWriter::Difference)
+  * data_i8, data_i16, data_i32, and data_i64 accept labels, label differences, and unknowns
+  * An instruction can use more than one late-bound value
+  * An immediate that does not fit now croaks; mov, push, and data_iNN used to truncate it
+  * Generic shl, shr, sar (and the rotates) accept the CL register as the count
+  * push($imm) no longer needs a bit width
+  * push and pop are available when the module is loaded at runtime
+  * Assigning start_address updates labels that already exist
+  * Resolving jumps across alignment padding can no longer loop forever
+  * Fix mov8_reg_reg, which assembled the 32-bit instruction
+  * Fix [RIP => \$variable], which no longer stored the new label in the variable
+  * Fix cpuid, which did not return the writer
+  * Fix several cases where append produced wrong label positions
+  * data_f32 and data_f64 are little-endian on every host
+  * Removed lea##_reg_reg, which emitted an invalid instruction
+
 0.004 - 2025-02-06
   * New features for constructing string tables, see ->data and ->data_str
   * No longer using Moo
