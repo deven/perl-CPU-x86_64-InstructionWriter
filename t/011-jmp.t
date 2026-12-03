@@ -95,9 +95,11 @@ subtest jmp_rel => sub {
 # A jump across an alignment directive can flip-flop: as a short jump the padding makes
 # the target too far, as a long jump the padding shrinks and the target is close enough
 # again.  Resolution must still terminate, and arrive at the same encoding NASM does.
+# A writer aligns relative to its own start, so each case is a NASM section of its own,
+# with NASM told not to pad between the sections.
 subtest jump_over_align => sub {
 	asm_cases_ok([
-		[ "jmp target\nalign 8\ntimes 122 nop\ntarget: ret", sub {
+		[ "sectalign off\nsection .j1 align=1\njmp target\nalign 8\ntimes 122 nop\ntarget: ret", sub {
 			local $SIG{ALRM}= sub { die "timed out after 2 seconds (resolve never converges)\n" };
 			alarm 2;
 			my $bytes= eval { new_writer->jmp('target')->align8->nop(122)->label('target')->ret->bytes };
@@ -105,7 +107,20 @@ subtest jump_over_align => sub {
 			defined $bytes or die $@;
 			$bytes;
 		}],
-	], 'forward jump over align8' );
+		# more combinations of jumps and padding that have to settle
+		[ "sectalign off\nsection .j2 align=1\njne target2\nalign 16\ntimes 120 nop\ntarget2: ret", sub {
+			new_writer->jne('target2')->align(16)->nop(120)->label('target2')->ret->bytes;
+		}],
+		[ "sectalign off\nsection .j3 align=1\nback3: times 120 nop\nalign 8\nnop\njmp back3\nalign 8\nret", sub {
+			new_writer->label('back3')->nop(120)->align8->nop->jmp('back3')->align8->ret->bytes;
+		}],
+		[ "sectalign off\nsection .j4 align=1\njmp t4\njmp t4\nalign 8\ntimes 121 nop\nt4: ret", sub {
+			new_writer->jmp('t4')->jmp('t4')->align8->nop(121)->label('t4')->ret->bytes;
+		}],
+		[ "sectalign off\nsection .j5 align=1\nje t5\nalign 4\ntimes 124 nop\njne t5\nalign 4\nt5: ret", sub {
+			new_writer->je('t5')->align4->nop(124)->jne('t5')->align4->label('t5')->ret->bytes;
+		}],
+	], 'jumps over alignment padding' );
 	done_testing;
 };
 

@@ -735,7 +735,7 @@ sub call_label {
 		5, # estimated length
 		encode => sub {
 			my ($self, $params)= @_;
-			defined $params->{target}{offset} or croak "Label $params->{target} is not anchored";
+			defined $params->{target}{offset} or croak "Label '$params->{target}{name}' is not anchored";
 			my $ofs= $params->{target}{offset} - ($params->{offset}+$params->{len});
 			($ofs >> 31) == ($ofs >> 31 >> 1) or croak "Offset must be within 31 bits";
 			return pack('CV', 0xE8, $ofs);
@@ -778,18 +778,24 @@ sub ret {
 
 =head2 JMP
 
-All jump instructions are relative, and take either a numeric offset (from the start of the next
-instruction) or a label, except the C<jmp_abs_reg> instruction which takes a register containing the
+All jump instructions are relative and take a label, except C<jmp_rel> which takes a number of
+bytes to jump, the C<jmp_abs_reg> instruction which takes a register containing the
 target address, and the C<jmp_abs_mem> which reads a memory address for the address to jump to.
 
 If you pass an undefined variable as a label it will be auto-populated with a label object.
 Otherwise the label should be a string (label name) or label object obtained from L</get_label>.
+A number is a label name like any other string; it is never taken as a distance.
+
+A jump to a label uses the two-byte form when the label is close enough, and the longer form
+otherwise.  The choice is made when the instructions are resolved.  Once a jump has needed
+the longer form it keeps it, even if later adjustments (such as alignment padding becoming
+shorter) would let the short form reach again; this guarantees that resolving terminates.
 
 =over
 
 =item C<jmp($label)>
 
-Unconditional jump to label (or 32-bit offset constant).
+Unconditional jump to label.
 
 =cut
 
@@ -800,15 +806,19 @@ Unconditional jump to label (or 32-bit offset constant).
 # length until L<resolve> is called, when the actual length will be determined.
 sub _encode_jmp {
 	my ($self, $params)= @_;
-	defined $params->{target}{offset} or croak "Label $params->{target} is not anchored";
+	defined $params->{target}{offset} or croak "Label '$params->{target}{name}' is not anchored";
 	my $ofs= $params->{target}{offset} - ($params->{offset}+$params->{len});
 	use integer;
-	my $short= (($ofs>>7) == ($ofs>>8));
-	return $short? $params->{short_op} . pack('c', $ofs)
-		: defined $params->{long_op}? $params->{long_op} . pack('V', $ofs)
-		: croak "Jump to label $params->{target}{name} is too far, can only short-jump".Data::Dumper::Dumper($params);
+	# A jump that has needed the long form stays long.  Without this, a jump across
+	# alignment padding can alternate between the two forms forever: growing the jump
+	# shrinks the padding, which brings the target back in range of the short form.
+	my $short= (($ofs>>7) == ($ofs>>8)) && !$params->{went_long};
+	return $params->{short_op} . pack('c', $ofs) if $short;
+	defined $params->{long_op}
+		or croak "Jump to label '$params->{target}{name}' is too far, can only short-jump";
+	$params->{went_long}= 1;
+	return $params->{long_op} . pack('V', $ofs);
 }
-use Data::Dumper;
 sub _append_jmp {
 	@_ == 4 or croak "Missing label on jmp instruction";
 	my ($self, $short_op, $long_op, $label)= @_;
@@ -825,6 +835,22 @@ sub jmp {
 	@_ == 2 or croak "Wrong arguments";
 	splice @_, 1, 0, "\xEB", "\xE9";
 	&_append_jmp;
+}
+
+=item C<jmp_rel($offset)>
+
+Unconditional jump by a signed 32-bit number of bytes, counted from the end of this
+instruction.  This always produces the five-byte form, so the size of the instruction is
+known and its offset can be patched later.  The offset may be an "unknown".
+
+=cut
+
+sub jmp_rel {
+	my ($self, $immed)= @_;
+	$self->{_buf} .= pack('CV', 0xE9, ref $immed? 0 : $immed);
+	$self->_mark_unresolved(-4, encode => '_repack', bits => 32, value => $immed)
+		if ref $immed;
+	$self;
 }
 
 =item C<jmp_abs_reg($reg)>
@@ -3080,10 +3106,15 @@ sub _repack {
 sub _resolve {
 	my $self= shift;
 	
-	# We repeat the process any time something changed length
+	# We repeat the process any time something changed length.  Jumps only ever grow, so
+	# this settles quickly; the limit is a safety net so that a length which keeps changing
+	# for some other reason is reported instead of looping forever.
+	my $max_passes= 16 + 4 * @{ $self->_unresolved };
 	my $changed_len= 1;
 	while ($changed_len) {
 		$changed_len= 0;
+		--$max_passes >= 0
+			or croak "Instruction lengths did not settle; an instruction keeps changing size";
 		
 		# Track the amount we have shifted the current instruction in $ofs
 		my $ofs= 0;
