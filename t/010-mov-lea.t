@@ -170,6 +170,30 @@ sub test_mov_lazy {
 	], 'lazy displacement, immediate, start_address, and label difference' );
 }
 
+# The shared address sweep avoids index scales that NASM rewrites into a shorter form, such
+# as [rcx*2] into [rcx+rcx].  NASM's "nosplit" keyword turns that rewriting off, so that the
+# literal encoding of every scale can be checked.
+sub test_mov_mem_scale {
+	my (@asm, @out);
+	for my $base (undef, qw( rax rbp rsp r12 r13 )) {
+		for my $index (qw( rax rcx rbp r12 r13 )) {
+			for my $scale (1, 2, 4, 8) {
+				# One rewrite remains even with nosplit: [r12*1] becomes [r12]
+				next if !defined $base && $scale == 1 && $index eq 'r12';
+				for my $disp (0, 8, 0x1000) {
+					my $addr= join '+', grep defined, $base, "$index*$scale", ($disp? $disp : ());
+					push @asm, "mov rdx, [nosplit $addr]\nmov [nosplit $addr], cl";
+					push @out, new_writer
+						->mov64_reg_mem('rdx', [ $base, $disp, $index, $scale ])
+						->mov8_mem_reg([ $base, $disp, $index, $scale ], 'cl')->bytes;
+				}
+			}
+		}
+	}
+	asm_ok( \@out, \@asm, 'every index scale, with and without a base register' );
+	done_testing;
+}
+
 sub test_mov_rip_rel {
 	my (@asm, @out);
 	my $label_n= 1;
@@ -422,6 +446,7 @@ subtest mov_reg => \&test_mov_reg;
 subtest mov_const => \&test_mov_const;
 subtest mov_imm_out_of_range => \&test_mov_imm_out_of_range;
 subtest mov_mem => \&test_mov_mem;
+subtest mov_mem_scale => \&test_mov_mem_scale;
 subtest mov_rip_rel => \&test_mov_rip_rel;
 subtest mov_mem_imm => \&test_mov_mem_imm;
 subtest mov_ax_addr => \&test_mov_ax_addr;

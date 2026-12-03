@@ -3,7 +3,7 @@ use strict;
 use warnings;
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok @r64 @r32 @r16 @r8 @r8h @immed32 @immed16 @immed8 hex_dump );
+use TestASM qw( new_writer iterate_mem_addr_combos asm_ok asm_cases_ok int64 @r64 @r32 @r16 @r8 @r8h @immed32 @immed16 @immed8 hex_dump );
 use Test::More;
 
 subtest data => \&test_data;
@@ -57,6 +57,27 @@ subtest data_vs_nasm => sub {
 		(map { my $v= $_; [ "dd $v", sub { new_writer->data_f32($v)->bytes } ] } '0.0', '1.5', '-0.375', '1024.0'),
 		(map { my $v= $_; [ "dq $v", sub { new_writer->data_f64($v)->bytes } ] } '0.0', '1.5', '-0.375', '1024.0'),
 	], 'data_i8, data_f32, data_f64' );
+	# The other data directives, alignment with and without a fill byte, and encoded text.
+	# A writer aligns relative to its own start, so the alignment case is a NASM section
+	# of its own, with NASM told not to pad between sections.
+	asm_cases_ok([
+		[ "sectalign off\nsection .a1 align=1\ndb 0x41\nalign 2, db 'X'\nalign 4, db 'X'\nalign 8\nalign 16, db 0\nret", sub {
+			new_writer->data_i8(0x41)->align2('X')->align4('X')->align8->align(16, "\0")->ret->bytes;
+		}],
+		[ "section .a2 align=1\ndw 4, -2, 0xFFFF\ndd 4, -2, 0xFFFFFFFF\ndq 4, -2, 0x7FFFFFFFFFFFFFFF\ndb 1, 2, 3", sub {
+			new_writer
+				->data_i16(4)->data_i16(-2)->data_i16(0xFFFF)
+				->data_i32(4)->data_i32(-2)->data_i32(0xFFFFFFFF)
+				->data_i64(4)->data_i64(-2)->data_i64(int64('0x7FFFFFFFFFFFFFFF'))
+				->data("\x01\x02\x03")->bytes;
+		}],
+		# "\xE9" is e-acute: two bytes in UTF-8, one 16-bit unit in UTF-16
+		[ "section .a3 align=1\ndb 't', 0xC3, 0xA9, 0\ndw 't', 0xE9, 0\ndb 't', 0xC3, 0xA9", sub {
+			new_writer->data_str("t\xE9")->data_str("t\xE9", encoding => 'UTF-16LE')
+				->data_str("t\xE9", nul_terminate => 0)->bytes;
+		}],
+	], 'data_i16, data_i32, data_i64, data, align, data_str' );
+
 	# A value that doesn't fit must croak, and never put a wide character into the buffer
 	my $bytes= eval { new_writer->data_i8(300)->nop->bytes };
 	ok( !defined $bytes, 'data_i8(300) croaks' )
