@@ -601,6 +601,10 @@ An immediate value that does not fit the instruction is an error.  A value fits 
 32-bit operand if it is in either the signed or the unsigned range for that width.  Where
 the processor sign-extends a 32-bit immediate to 64 bits, only the signed range fits.
 
+On a perl with 64-bit integers, expressions such as C<~0xFFF> or C<< -1 << 12 >> produce an
+unsigned 64-bit number with the top bit set.  Such a number is taken as the negative number
+that has the same bits (here -4096), and fits if that negative number does.
+
 =cut
 
 # _check_imm($value, $bits, $signed_only)
@@ -612,9 +616,16 @@ my %_imm_range= (
 	16 => [ -0x8000,     0xFFFF,     0x7FFF     ],
 	32 => [ -2147483648, 4294967295, 2147483647 ],
 );
+my $_have_native_q= eval { my $x= unpack('q', pack('Q', 1)); 1 };
 sub _check_imm {
 	my ($value, $bits, $signed_only)= @_;
 	my $range= $_imm_range{$bits} or croak "BUG: no range for $bits bits";
+	# An unsigned 64-bit integer above the signed range is the two's complement form of a
+	# negative number, as produced by ~$mask or by -1 << $n.  (Floating point values of
+	# that size are not integers of that form, and are left alone to be rejected.)
+	$value= unpack('q', pack('Q', $value))
+		if $_have_native_q && !ref $value && $value > 9223372036854775807
+			&& sprintf('%u', $value) eq "$value";
 	croak "$value is wider than $bits-bit".($signed_only? " signed" : "")
 		if $value < $range->[0] || $value > $range->[$signed_only? 2 : 1];
 	$value;
@@ -2356,7 +2367,7 @@ sub _encode_imul_reg_mem_imm {
 # Returns the opcode and the encoded immediate for a three-operand IMUL
 sub _imul_immed {
 	my ($bits, $immed)= @_;
-	_check_imm($immed, $bits == 64? 32 : $bits, $bits == 64);
+	$immed= _check_imm($immed, $bits == 64? 32 : $bits, $bits == 64);
 	# An unsigned value with the top bit set is the same bits as a negative one, which may
 	# then fit the 8-bit form
 	$immed -= 4294967296 if $bits == 32 && $immed > 2147483647;
@@ -3491,9 +3502,9 @@ sub _append_op64_const_to_mem {
 sub _encode_op_mem_imm {
 	my ($self, $bits, @args)= @_; # $rex, $opcode, $reg, $base_reg, $disp, $index_reg, $scale, $immed_pack, $immed
 	if ($bits == 64) {
-		_check_imm($args[8], 32, 1);
+		$args[8]= _check_imm($args[8], 32, 1);
 	} else {
-		_check_imm($args[8], $bits);
+		$args[8]= _check_imm($args[8], $bits);
 		$args[8] &= $bits == 8? 0xFF : 0xFFFF
 			if $bits < 32;
 	}
@@ -3867,7 +3878,7 @@ sub _repack {
 	defined $v or croak "Value '".($obj->can('name')? $obj->name : $obj)."' has not been assigned";
 	my $bits= $params->{bits};
 	return pack('Q<', $v) if $bits == 64;
-	_check_imm($v, $bits, $params->{signed});
+	$v= _check_imm($v, $bits, $params->{signed});
 	return $bits == 8? pack('C', $v & 0xFF)
 		: $bits == 16? pack('v', $v & 0xFFFF)
 		: pack('V', $v);

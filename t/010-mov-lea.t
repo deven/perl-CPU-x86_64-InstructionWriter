@@ -114,6 +114,22 @@ sub test_mov_imm_out_of_range {
 		->mov8_mem_imm(['rbx'], 0xFF)->mov16_mem_imm(['rbx'], 0xFFFF)->mov32_mem_imm(['rbx'], 0xFFFFFFFF)
 		->mov64_mem_imm(['rbx'], 0x7FFFFFFF)->mov64_mem_imm(['rbx'], -1)->bytes;
 	asm_ok( \@out, \@asm, 'in-range immediates still accepted' );
+
+	# ~$mask and -1 << $n give an unsigned number with the top bit set.  For a 32-bit
+	# operand that is the same bits whatever the width of perl's integers.
+	@asm= (); @out= ();
+	push @asm, "mov eax, -256\nmov dword [rbx], -4096\nmov ecx, -8";
+	push @out, new_writer->mov32_reg_imm('eax', ~0xFF)->mov32_mem_imm(['rbx'], ~0xFFF)->mov('ecx', -1 << 3)->bytes;
+	# With 64-bit integers it is a 64-bit two's complement number, which stands for the
+	# negative number with the same bits, whatever the width of the operand.
+	if (~0 > 0xFFFFFFFF) {
+		push @asm, "mov al, -1\nmov ax, -256\nmov qword [rbx], -4096\nmov byte [rbx], -8";
+		push @out, new_writer->mov8_reg_imm('al', ~0)->mov16_reg_imm('ax', ~0xFF)->mov64_mem_imm(['rbx'], ~0xFFF)
+			->mov8_mem_imm(['rbx'], -1 << 3)->bytes;
+		ok( !eval { new_writer->mov8_reg_imm('al', ~0xFFF)->bytes; 1 }, "mov8_reg_imm('al', ~0xFFF) croaks" );
+		ok( !eval { new_writer->mov32_reg_imm('eax', 2**64)->bytes; 1 }, "mov32_reg_imm('eax', 2**64) croaks" );
+	}
+	asm_ok( \@out, \@asm, "two's complement immediates" );
 }
 
 # Values that are bound after the instruction has been declared
