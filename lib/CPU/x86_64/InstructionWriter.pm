@@ -1936,7 +1936,9 @@ sub stc { $_[0]{_buf} .= "\xF9"; $_[0] }
 
 =head2 PUSH
 
-This only implements the 64-bit push instruction.
+This only implements the 64-bit push instruction.  The generic C<push> assumes 64 bits for
+a register or an immediate.  A L</memory location> has no implied size (the processor can
+also push 16 bits), so C<$bits> must be given for one.
 
 =over
 
@@ -1952,8 +1954,17 @@ This only implements the 64-bit push instruction.
 
 =cut
 
-# wait til late in compilation to avoid name clash hassle
-INIT { eval q|sub push { splice(@_,1,0,'push' ); &_autodetect_signature_1; }| };
+# This method has the same name as a perl builtin that this file uses.  Declaring it with a
+# plain "sub" would make perl warn about every later use of the builtin, so it is defined
+# when the body of this file runs, after the whole file has been compiled.  (An INIT block
+# would also wait, but INIT blocks never run when the module is loaded at runtime.)
+eval q|
+	sub push {
+		splice(@_, 2, 1, 64) if !defined $_[2] && ref $_[1] ne 'ARRAY';
+		splice(@_,1,0,'push' ); &_autodetect_signature_1;
+	}
+	1
+| or die $@;
 
 sub push64_reg {
 	my ($self, $reg)= @_;
@@ -1988,8 +1999,11 @@ sub push64_mem { shift->_append_op_reg_mem(undef, 0, 0xFF, 6, shift) }
 
 =cut
 
-# wait til late in compilation to avoid name clash hassle
-INIT { eval q|sub pop { splice(@_,1,0,'pop' ); &_autodetect_signature_1; }| };
+# Defined at runtime for the same reason as "push", above.
+eval q|
+	sub pop { splice(@_,1,0,'pop' ); &_autodetect_signature_1; }
+	1
+| or die $@;
 
 sub pop64_reg {
 	my ($self, $reg)= @_;
